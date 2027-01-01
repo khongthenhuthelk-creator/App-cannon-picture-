@@ -1,0 +1,65 @@
+[
+  {
+    "id": "beach_couple_stand",
+    "title": "Biển - Cặp đôi đứng",
+    "group": "beach",
+    "framing": "full",
+    "lowPolyHint": "low poly standing couple on beach, warm horizon"
+  },
+  {
+    "id": "beach_couple_sit",
+    "title": "Biển - Cặp đôi ngồi",
+    "group": "beach",
+    "framing": "full",
+    "lowPolyHint": "low poly sitting couple on sand, soft waves"
+  },
+  {
+    "id": "flower_field_pose",
+    "title": "Đồng hoa - Dáng tự nhiên",
+    "group": "flower_field",
+    "framing": "half",
+    "lowPolyHint": "low poly portrait in flower field, sunlit petals"
+  },
+  {
+    "id": "aodai_tet_grace",
+    "title": "Áo dài Tết - Nửa người",
+    "group": "aodai_tet",
+    "framing": "half",
+    "lowPolyHint": "low poly traditional ao dai portrait, festive red gold"
+  },
+  {
+    "id": "stall_shop_casual",
+    "title": "Quán hàng - Đời thường",
+    "group": "shop_stall",
+    "framing": "half",
+    "lowPolyHint": "low poly street stall scene, warm lanterns"
+  },
+  {
+    "id": "dining_table_angle",
+    "title": "Bàn ăn - Góc cao/thấp",
+    "group": "dining_cafe",
+    "framing": "half",
+    "lowPolyHint": "low poly dining table perspective, clean geometry"
+  },
+  {
+    "id": "cafe_table_mobile",
+    "title": "Bàn cafe - Di động",
+    "group": "dining_cafe",
+    "framing": "mobile",
+    "lowPolyHint": "low poly cafe table handheld shot, cozy rim light"
+  },
+  {
+    "id": "high_angle_half",
+    "title": "Góc cao - Nửa người",
+    "group": "angles",
+    "framing": "half",
+    "lowPolyHint": "low poly high angle half body portrait"
+  },
+  {
+    "id": "low_angle_half",
+    "title": "Góc thấp - Nửa người",
+    "group": "angles",
+    "framing": "half",
+    "lowPolyHint": "low poly low angle heroic half body portrait"
+  }
+]

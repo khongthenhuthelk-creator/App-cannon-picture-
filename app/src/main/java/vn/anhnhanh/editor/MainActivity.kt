@@ -1,519 +1,680 @@
 package vn.anhnhanh.editor
 
+import android.Manifest
 import android.content.ContentValues
-import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import org.json.JSONArray
 import vn.anhnhanh.editor.ai.AiEditRequest
-import vn.anhnhanh.editor.ai.AiPreset
-import vn.anhnhanh.editor.ai.AiPresetRepository
 import vn.anhnhanh.editor.ai.AiEditResult
+import vn.anhnhanh.editor.ai.AiPreset
 import vn.anhnhanh.editor.ai.AiPresetBarView
+import vn.anhnhanh.editor.ai.AiPresetRepository
 import vn.anhnhanh.editor.ai.ColorFilterEngine
+import vn.anhnhanh.editor.ai.LowPolyGuideOverlayView
 import vn.anhnhanh.editor.ai.MaskCanvasView
 import vn.anhnhanh.editor.ai.StubAiEditService
+import vn.anhnhanh.editor.camera.CanonConnectWatcher
+import vn.anhnhanh.editor.camera.DetectedPhoto
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
+    private lateinit var imagePreview: ImageView
+    private lateinit var emptyPreview: TextView
+    private lateinit var statusView: TextView
+    private lateinit var autoColorSwitch: Switch
+    private lateinit var folderButton: Button
+    private lateinit var recentAdapter: RecentPhotoAdapter
+    private lateinit var maskCanvas: MaskCanvasView
+    private lateinit var lowPolyOverlay: LowPolyGuideOverlayView
+    private lateinit var poseHintView: TextView
+    private lateinit var aiPresetBar: AiPresetBarView
+    private lateinit var watcher: CanonConnectWatcher
+    private lateinit var pickImageLauncher: ActivityResultLauncher<String>
+    private lateinit var pickFolderLauncher: ActivityResultLauncher<Uri?>
+    private lateinit var readPermissionLauncher: ActivityResultLauncher<String>
+
+    private var selectedFolderUri: Uri? = null
+    private var currentPhoto: Bitmap? = null
+    private var currentBaseBitmap: Bitmap? = null
+    private var currentPreview: Bitmap? = null
+    private var selectedAiPreset: AiPreset? = null
+    private var aiStrength = 0.5f
+    private var activeLook = Look.Original
+    private val aiService = StubAiEditService()
+    private val recentPhotos = mutableListOf<DetectedPhoto>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { PhotoEditorApp() }
+        setContentView(R.layout.activity_studio_layout)
+        bindViews()
+        registerLaunchers()
+        loadSavedFolder()
+        configureRecentPhotos()
+        configureAiPresets()
+        configurePoses()
+        configureLocalFilters()
+        configureEditorActions()
+        configureAutoColor()
+
+        watcher = CanonConnectWatcher(
+            context = this,
+            scope = lifecycleScope,
+            onNewPhotoDetected = { photo ->
+                setStatus("Ảnh Canon mới: ${photo.displayName}")
+                addRecentPhoto(photo)
+                loadPhoto(photo.uri)
+            },
+            onScanError = ::setStatus
+        )
+
+        if (autoColorSwitch.isChecked && !hasMediaReadPermission()) {
+            requestMediaReadPermission()
+        }
     }
-}
 
-private enum class Look(val title: String) {
-    Original("Gốc"), Warm("Ấm"), Cool("Mát"), Mono("Đen trắng"), Vivid("Rực rỡ")
-}
+    override fun onStart() {
+        super.onStart()
+        if (::watcher.isInitialized && autoColorSwitch.isChecked) startWatcher()
+    }
 
-@Composable
-private fun PhotoEditorApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
-    var original by remember { mutableStateOf<Bitmap?>(null) }
-    var edited by remember { mutableStateOf<Bitmap?>(null) }
-    var look by remember { mutableStateOf(Look.Original) }
-    var brightness by remember { mutableFloatStateOf(0f) }
-    var contrast by remember { mutableFloatStateOf(1f) }
-    var folderUri by remember {
-        mutableStateOf(
-            context.getSharedPreferences("photo_editor", Context.MODE_PRIVATE)
-                .getString("watch_folder", null)?.let(Uri::parse)
+    override fun onStop() {
+        if (::watcher.isInitialized) watcher.stop()
+        super.onStop()
+    }
+
+    private fun bindViews() {
+        imagePreview = findViewById(R.id.ivMainPreview)
+        emptyPreview = findViewById(R.id.tvEmptyPreview)
+        statusView = findViewById(R.id.tvCanonStatus)
+        autoColorSwitch = findViewById(R.id.switchAutoColor)
+        folderButton = findViewById(R.id.btnPickCanonFolder)
+        maskCanvas = findViewById(R.id.maskCanvas)
+        lowPolyOverlay = findViewById(R.id.lowPolyOverlay)
+        poseHintView = findViewById(R.id.tvPoseHint)
+        aiPresetBar = findViewById(R.id.aiPresetBar)
+    }
+
+    private fun registerLaunchers() {
+        pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                val name = queryDisplayName(uri) ?: "Ảnh đã chọn"
+                addRecentPhoto(DetectedPhoto(uri, name, System.currentTimeMillis() / 1000L, "Đã chọn"))
+                loadPhoto(uri)
+            }
+        }
+        pickFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                try {
+                    val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                    selectedFolderUri = uri
+                    getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_FOLDER_URI, uri.toString()).apply()
+                    folderButton.text = "Đổi thư mục"
+                    setStatus("Đã chọn thư mục Camera Connect. Đang quét mỗi giây.")
+                    restartWatcherIfEnabled()
+                } catch (error: SecurityException) {
+                    setStatus("Không lưu được quyền thư mục: ${error.localizedMessage ?: "bị từ chối"}")
+                }
+            }
+        }
+        readPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                setStatus("Đã cấp quyền đọc ảnh. Đang quét Camera Connect.")
+                currentPhoto?.let { renderCurrentPhoto() }
+            } else {
+                setStatus("Chưa có quyền thư viện ảnh. Chọn thư mục Camera Connect để quét bằng SAF.")
+            }
+            if (autoColorSwitch.isChecked) startWatcher()
+        }
+    }
+
+    private fun loadSavedFolder() {
+        selectedFolderUri = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FOLDER_URI, null)?.let(Uri::parse)
+        if (selectedFolderUri != null) folderButton.text = "Đổi thư mục"
+        folderButton.setOnClickListener { pickFolderLauncher.launch(selectedFolderUri) }
+    }
+
+    private fun configureRecentPhotos() {
+        val recycler = findViewById<RecyclerView>(R.id.rvRecentPhotos)
+        recentAdapter = RecentPhotoAdapter(this, lifecycleScope, ::loadRecentPhoto)
+        recycler.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        recycler.adapter = recentAdapter
+    }
+
+    private fun configureAiPresets() {
+        aiPresetBar.setPresets(AiPresetRepository(this).loadAllPresets())
+        aiPresetBar.listener = object : AiPresetBarView.Listener {
+            override fun onPresetSelected(preset: AiPreset) {
+                selectedAiPreset = preset
+                aiStrength = preset.strengthDefault.coerceIn(0f, 1f)
+                maskCanvas.clearMask()
+                renderCurrentPhoto()
+                setStatus(
+                    if (preset.matrixPreset == null) {
+                        "Preset ${preset.title}: endpoint AI chưa cấu hình."
+                    } else {
+                        "Đang xem trước bộ lọc ${preset.title}."
+                    }
+                )
+            }
+
+            override fun onStrengthChanged(strength: Float) {
+                aiStrength = strength.coerceIn(0f, 1f)
+                renderCurrentPhoto()
+            }
+
+            override fun onToggleMaskMode(enabled: Boolean) {
+                maskCanvas.isEnabled = enabled
+                maskCanvas.visibility = if (enabled) View.VISIBLE else View.GONE
+            }
+
+            override fun onClearMask() {
+                maskCanvas.clearMask()
+            }
+
+            override fun onApplyPreset(preset: AiPreset, strength: Float) {
+                applyAiPreset(preset, strength)
+            }
+        }
+    }
+
+    private fun configurePoses() {
+        val poses = loadPoseGuides()
+        val container = findViewById<LinearLayout>(R.id.poseContainer)
+        poses.forEach { pose ->
+            container.addView(Button(this).apply {
+                text = pose.title
+                isAllCaps = false
+                setOnClickListener {
+                    lowPolyOverlay.framingMode = pose.framing
+                    lowPolyOverlay.visibility = View.VISIBLE
+                    findViewById<Button>(R.id.btnToggleLowPoly).text = "Guide: Bật"
+                    poseHintView.text = "${pose.title}: ${pose.lowPolyHint}"
+                }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38)
+            ).apply {
+                marginEnd = dp(4)
+            })
+        }
+        findViewById<Button>(R.id.btnToggleLowPoly).setOnClickListener {
+            val showGuide = lowPolyOverlay.visibility != View.VISIBLE
+            lowPolyOverlay.visibility = if (showGuide) View.VISIBLE else View.GONE
+            it as Button
+            it.text = if (showGuide) "Guide: Bật" else "Guide: Tắt"
+        }
+    }
+
+    private fun configureLocalFilters() {
+        val container = findViewById<LinearLayout>(R.id.filterContainer)
+        Look.entries.forEach { look ->
+            container.addView(Button(this).apply {
+                text = look.title
+                isAllCaps = false
+                setOnClickListener {
+                    activeLook = look
+                    renderCurrentPhoto()
+                }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(40)
+            ))
+        }
+    }
+
+    private fun configureEditorActions() {
+        findViewById<Button>(R.id.btnPickImage).setOnClickListener {
+            pickImageLauncher.launch("image/*")
+        }
+        findViewById<Button>(R.id.btnRotate).setOnClickListener {
+            currentPhoto?.let {
+                replaceCurrentPhoto(ImageAdjustments.rotate(it, 90f))
+            } ?: setStatus("Chọn ảnh trước khi xoay.")
+        }
+        findViewById<Button>(R.id.btnCrop).setOnClickListener {
+            currentPhoto?.let {
+                replaceCurrentPhoto(ImageAdjustments.cropSquare(it))
+            } ?: setStatus("Chọn ảnh trước khi cắt.")
+        }
+        findViewById<Button>(R.id.btnAutoEnhance).setOnClickListener {
+            currentPhoto?.let {
+                autoColorSwitch.isChecked = true
+                renderCurrentPhoto()
+            } ?: setStatus("Chọn ảnh trước khi tự chỉnh.")
+        }
+        findViewById<Button>(R.id.btnSave).setOnClickListener { saveCurrentImage() }
+    }
+
+    private fun configureAutoColor() {
+        autoColorSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                if (!hasMediaReadPermission()) requestMediaReadPermission()
+                startWatcher()
+                currentPhoto?.let { renderCurrentPhoto() }
+            } else {
+                watcher.stop()
+                setStatus("AutoColor đã tắt.")
+            }
+        }
+    }
+
+    private fun requestMediaReadPermission() {
+        if (hasMediaReadPermission()) return
+        readPermissionLauncher.launch(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
         )
     }
-    var knownFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var scanInitialized by remember(folderUri) { mutableStateOf(false) }
-    var newPhoto by remember { mutableStateOf<Uri?>(null) }
-    var scanning by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Chọn ảnh để bắt đầu chỉnh sửa.") }
-    var busy by remember { mutableStateOf(false) }
-    val aiPresets = remember { AiPresetRepository(context).loadAllPresets() }
-    val aiService = remember { StubAiEditService() }
-    var selectedPreset by remember { mutableStateOf<AiPreset?>(null) }
-    var aiStrength by remember { mutableFloatStateOf(0.5f) }
-    var maskMode by remember { mutableStateOf(false) }
-    var processedBase by remember { mutableStateOf<Bitmap?>(null) }
-    var maskView by remember { mutableStateOf<MaskCanvasView?>(null) }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            busy = true
-            message = "Đang mở ảnh…"
-            // The picker callback cannot suspend; decode is moved to the composition effect below.
-            newPhoto = uri
+    private fun hasMediaReadPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startWatcher() {
+        if (!::watcher.isInitialized || !autoColorSwitch.isChecked) return
+        watcher.startAutoColorLoop(selectedFolderUri)
+        if (!hasMediaReadPermission() && selectedFolderUri == null) {
+            setStatus("Cấp quyền đọc ảnh hoặc chọn thư mục SAF để quét Camera Connect.")
+        } else {
+            setStatus("AutoColor đang quét ảnh Canon mỗi giây.")
         }
     }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    private fun restartWatcherIfEnabled() {
+        if (autoColorSwitch.isChecked && ::watcher.isInitialized) {
+            watcher.stop()
+            startWatcher()
+        }
+    }
+
+    private fun loadPhoto(uri: Uri) {
+        lifecycleScope.launch {
+            setStatus("Đang mở ảnh...")
             try {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-                context.getSharedPreferences("photo_editor", Context.MODE_PRIVATE)
-                    .edit().putString("watch_folder", uri.toString()).apply()
-                folderUri = uri
-                knownFiles = emptySet()
-                message = "Đã chọn thư mục. Đang theo dõi ảnh mới khi app mở."
-            } catch (error: SecurityException) {
-                message = "Không lưu được quyền truy cập thư mục: ${error.localizedMessage ?: "bị từ chối"}"
-            }
-        }
-    }
-
-    LaunchedEffect(newPhoto) {
-        val uri = newPhoto ?: return@LaunchedEffect
-        try {
-            val bitmap = withContext(Dispatchers.IO) {
-                decodeBitmap(context.contentResolver, uri)
-            } ?: throw IOException("Không đọc được ảnh.")
-            original = bitmap
-            edited = bitmap
-            look = Look.Original
-            brightness = 0f
-            contrast = 1f
-            selectedPreset = null
-            maskMode = false
-            maskView?.clearMask()
-            message = "Đã mở ảnh."
-        } catch (error: Exception) {
-            message = "Không thể mở ảnh: ${error.localizedMessage ?: "lỗi không xác định"}"
-        } finally {
-            busy = false
-            newPhoto = null
-        }
-    }
-
-    LaunchedEffect(folderUri) {
-        val folder = folderUri ?: return@LaunchedEffect
-        while (isActive) {
-            try {
-                val files = withContext(Dispatchers.IO) {
-                    DocumentFile.fromTreeUri(context, folder)?.listFiles()
-                        ?.filter { it.isFile && (it.type?.startsWith("image/") == true || it.name?.matches(Regex("(?i).*\\.(jpe?g|png|webp|heic)$")) == true) }
-                        .orEmpty()
-                }
-                val current = files.map { it.uri.toString() }.toSet()
-                val added = current - knownFiles
-                if (scanInitialized && added.isNotEmpty()) {
-                    val latest = files.filter { it.uri.toString() in added }.maxByOrNull { it.lastModified() }
-                    if (latest != null) {
-                        newPhoto = latest.uri
-                        message = "Đã phát hiện ảnh mới: ${latest.name ?: "ảnh mới"}"
-                    }
-                }
-                knownFiles = current
-                scanInitialized = true
-                scanning = true
+                val bitmap = withContext(Dispatchers.IO) { decodeBitmap(uri, 2048) }
+                    ?: throw IOException("Không giải mã được ảnh.")
+                currentPhoto = bitmap
+                maskCanvas.setImageSize(bitmap.width, bitmap.height)
+                maskCanvas.clearMask()
+                emptyPreview.visibility = View.GONE
+                renderCurrentPhoto()
             } catch (error: Exception) {
-                scanning = false
-                message = "Không quét được thư mục: ${error.localizedMessage ?: "lỗi truy cập"}"
-            }
-            delay(1_000)
-        }
-    }
-
-    LaunchedEffect(original, look, brightness, contrast, selectedPreset, aiStrength) {
-        val source = original ?: return@LaunchedEffect
-        busy = true
-        val base = withContext(Dispatchers.Default) {
-            ImageAdjustments.render(source, look, brightness, contrast)
-        }
-        processedBase = base
-        edited = withContext(Dispatchers.Default) {
-            val presetKey = selectedPreset?.matrixPreset
-            if (presetKey == null) base
-            else ColorFilterEngine.applyMatrixPreset(base, presetKey, aiStrength)
-        }
-        busy = false
-    }
-
-    val saveImage: () -> Unit = {
-        val bitmap = edited
-        if (bitmap == null) {
-            message = "Hãy chọn ảnh trước khi lưu."
-        } else {
-            busy = true
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, "AnhNhanh_${System.currentTimeMillis()}.jpg")
-                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AnhNhanh")
-                        }
-                        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                            ?: throw IOException("Không tạo được tệp ảnh.")
-                        try {
-                            context.contentResolver.openOutputStream(uri)?.use {
-                                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) {
-                                    throw IOException("Không mã hóa được ảnh.")
-                                }
-                            } ?: throw IOException("Không ghi được tệp ảnh.")
-                        } catch (error: Exception) {
-                            context.contentResolver.delete(uri, null, null)
-                            throw error
-                        }
-                    }
-                    message = "Đã lưu vào Pictures/AnhNhanh."
-                } catch (error: Exception) {
-                    message = "Lưu ảnh thất bại: ${error.localizedMessage ?: "lỗi không xác định"}"
-                } finally {
-                    busy = false
-                }
+                setStatus("Không thể mở ảnh: ${error.localizedMessage ?: "lỗi không xác định"}")
             }
         }
     }
 
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Ảnh Nhanh", style = MaterialTheme.typography.headlineSmall)
-                        Text("Chỉnh ảnh gọn nhẹ, lưu trực tiếp vào máy", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (busy) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+    private fun decodeBitmap(uri: Uri, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
+    private fun loadRecentPhoto(photo: DetectedPhoto) {
+        loadPhoto(photo.uri)
+        setStatus("Đang mở ${photo.displayName} · ${photo.sourceFolder}")
+    }
+
+    private fun addRecentPhoto(photo: DetectedPhoto) {
+        recentPhotos.removeAll { it.uri == photo.uri }
+        recentPhotos.add(0, photo)
+        while (recentPhotos.size > MAX_RECENT_PHOTOS) recentPhotos.removeAt(recentPhotos.lastIndex)
+        if (::recentAdapter.isInitialized) recentAdapter.submitList(recentPhotos.toList())
+    }
+
+    private fun renderCurrentPhoto() {
+        val source = currentPhoto ?: return
+        val autoColor = autoColorSwitch.isChecked
+        val look = activeLook
+        val preset = selectedAiPreset
+        val strength = aiStrength
+        lifecycleScope.launch {
+            try {
+                val (base, preview) = withContext(Dispatchers.Default) {
+                    val enhanced = if (autoColor) ImageAdjustments.autoEnhance(source) else source
+                    val adjusted = ImageAdjustments.render(enhanced, look)
+                    val matrixPreset = preset?.matrixPreset
+                    val output = if (matrixPreset == null) adjusted
+                    else ColorFilterEngine.applyMatrixPreset(adjusted, matrixPreset, strength)
+                    adjusted to output
                 }
+                currentBaseBitmap = base
+                currentPreview = preview
+                imagePreview.setImageBitmap(preview)
+                emptyPreview.visibility = View.GONE
+            } catch (error: Exception) {
+                setStatus("Không thể xử lý ảnh: ${error.localizedMessage ?: "lỗi không xác định"}")
+            }
+        }
+    }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val bitmap = edited
-                        if (bitmap == null) {
-                            Text("Ảnh của bạn sẽ hiện ở đây", modifier = Modifier.padding(24.dp))
-                        } else {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Ảnh đang chỉnh sửa",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                        if (bitmap != null) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { viewContext ->
-                                    MaskCanvasView(viewContext).also { maskView = it }
-                                },
-                                update = { view ->
-                                    maskView = view
-                                    view.setImageSize(bitmap.width, bitmap.height)
-                                    view.isEnabled = maskMode
-                                    view.visibility = if (maskMode) android.view.View.VISIBLE else android.view.View.INVISIBLE
-                                }
-                            )
-                        }
-                        AndroidView(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(),
-                            factory = { viewContext -> AiPresetBarView(viewContext) },
-                            update = { view ->
-                                view.listener = object : AiPresetBarView.Listener {
-                                    override fun onPresetSelected(preset: AiPreset) {
-                                        selectedPreset = preset
-                                        aiStrength = preset.strengthDefault
-                                        maskView?.clearMask()
-                                        message = if (preset.matrixPreset != null) {
-                                            "Đang xem trước màu '${preset.title}'."
-                                        } else {
-                                            "Preset '${preset.title}' cần endpoint AI; chưa có xem trước cục bộ."
-                                        }
-                                    }
+    private fun replaceCurrentPhoto(bitmap: Bitmap) {
+        currentPhoto = bitmap
+        maskCanvas.setImageSize(bitmap.width, bitmap.height)
+        maskCanvas.clearMask()
+        renderCurrentPhoto()
+    }
 
-                                    override fun onStrengthChanged(strength: Float) {
-                                        aiStrength = strength.coerceIn(0f, 1f)
-                                    }
+    private fun applyAiPreset(preset: AiPreset, strength: Float) {
+        val source = currentBaseBitmap
+        if (source == null) {
+            setStatus("Chọn ảnh trước khi áp dụng preset.")
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                val mask = if (preset.needsMask) {
+                    maskCanvas.exportMaskBitmap(source.width, source.height)
+                } else null
+                if (preset.needsMask && mask == null) {
+                    setStatus("Hãy bật chế độ mask và vẽ vùng cần chỉnh trước.")
+                    return@launch
+                }
+                when (val result = aiService.applyPreset(AiEditRequest(preset, source, mask, strength))) {
+                    is AiEditResult.Success -> {
+                        selectedAiPreset = null
+                        replaceCurrentPhoto(result.outputBitmap)
+                        setStatus("Đã áp dụng ${preset.title}.")
+                    }
+                    is AiEditResult.Error -> setStatus("${result.message} Bản xem trước màu vẫn được giữ.")
+                }
+            } catch (error: Exception) {
+                setStatus("Không thể áp dụng preset: ${error.localizedMessage ?: "lỗi không xác định"}")
+            }
+        }
+    }
 
-                                    override fun onToggleMaskMode(enabled: Boolean) {
-                                        maskMode = enabled
-                                        view.setMaskMode(enabled)
-                                        maskView?.apply {
-                                            isEnabled = enabled
-                                            visibility = if (enabled) android.view.View.VISIBLE else android.view.View.INVISIBLE
-                                        }
-                                    }
-
-                                    override fun onClearMask() {
-                                        maskView?.clearMask()
-                                    }
-
-                                    override fun onApplyPreset(preset: AiPreset, strength: Float) {
-                                        val source = processedBase
-                                        if (source == null) {
-                                            message = "Hãy chọn ảnh trước."
-                                            return
-                                        }
-                                        scope.launch {
-                                            busy = true
-                                            try {
-                                                val mask = if (preset.needsMask) {
-                                                    maskView?.exportMaskBitmap(source.width, source.height)
-                                                } else null
-                                                if (preset.needsMask && mask == null) {
-                                                    message = "Hãy bật chế độ mask và vẽ vùng cần chỉnh trước."
-                                                    return@launch
-                                                }
-                                                when (val result = aiService.applyPreset(
-                                                    AiEditRequest(preset, source, mask, strength)
-                                                )) {
-                                                    is AiEditResult.Success -> {
-                                                        original = result.outputBitmap
-                                                        selectedPreset = null
-                                                        message = "Đã áp dụng '${preset.title}'."
-                                                    }
-                                                    is AiEditResult.Error -> message =
-                                                        "${result.message} Bản xem trước màu vẫn được giữ."
-                                                }
-                                            } catch (error: Exception) {
-                                                message = "Không thể áp dụng preset: ${error.localizedMessage ?: "lỗi không xác định"}"
-                                            } finally {
-                                                busy = false
-                                            }
-                                        }
-                                    }
-                                }
-                                view.setPresets(aiPresets)
-                                if (selectedPreset == null) view.clearSelection() else view.setMaskMode(maskMode)
+    private fun saveCurrentImage() {
+        val bitmap = currentPreview ?: run {
+            setStatus("Chọn ảnh trước khi lưu.")
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, "AnhNhanh_${System.currentTimeMillis()}.jpg")
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AnhNhanh")
+                    }
+                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IOException("Không tạo được tệp ảnh.")
+                    try {
+                        contentResolver.openOutputStream(uri)?.use {
+                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) {
+                                throw IOException("Không mã hóa được ảnh.")
                             }
-                        )
+                        } ?: throw IOException("Không ghi được tệp ảnh.")
+                    } catch (error: Exception) {
+                        contentResolver.delete(uri, null, null)
+                        throw error
                     }
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { pickImage.launch("image/*") }, modifier = Modifier.weight(1f)) {
-                        Text("Chọn ảnh")
-                    }
-                    OutlinedButton(onClick = {
-                        original?.let {
-                            val rotated = ImageAdjustments.rotate(it, 90f)
-                            original = rotated
-                            edited = rotated
-                        }
-                    }) {
-                        Text("Xoay")
-                    }
-                    OutlinedButton(onClick = {
-                        original?.let {
-                            edited = ImageAdjustments.crop(it, 1, 1)
-                            original = edited
-                            message = "Đã cắt vuông ở giữa ảnh."
-                        }
-                    }) { Text("Cắt vuông") }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Look.entries.forEach { option ->
-                        if (look == option) Button(onClick = { look = option }) { Text(option.title) }
-                        else OutlinedButton(onClick = { look = option }) { Text(option.title) }
-                    }
-                    OutlinedButton(onClick = {
-                        val source = original
-                        if (source != null) {
-                            busy = true
-                            scope.launch {
-                                try {
-                                    val adjusted = withContext(Dispatchers.Default) {
-                                        ImageAdjustments.autoEnhance(source)
-                                    }
-                                    original = adjusted
-                                    edited = adjusted
-                                    look = Look.Original
-                                    brightness = 0f
-                                    contrast = 1f
-                                    message = "Đã tự cân sáng và tương phản."
-                                } catch (error: Exception) {
-                                    message = "Tự chỉnh thất bại: ${error.localizedMessage ?: "lỗi xử lý ảnh"}"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        } else message = "Hãy chọn ảnh trước."
-                    }) { Text("Tự chỉnh") }
-                }
-
-                Text("Độ sáng", style = MaterialTheme.typography.labelLarge)
-                Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -0.35f..0.35f)
-                Text("Tương phản", style = MaterialTheme.typography.labelLarge)
-                Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.6f..1.6f)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { pickFolder.launch(null) }, modifier = Modifier.weight(1f)) {
-                        Text(if (folderUri == null) "Theo dõi thư mục" else "Đổi thư mục")
-                    }
-                    Button(onClick = saveImage, modifier = Modifier.weight(1f)) { Text("Lưu ảnh") }
-                }
-                Text(
-                    text = if (folderUri != null && scanning) "Đang quét thư mục mỗi giây khi app mở. Ảnh mới sẽ được mở tự động." else message,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (folderUri != null) {
-                    Text(
-                        "Kết nối Canon qua USB/PTP chưa được bật trong bản này; hiện có thể theo dõi thư mục ảnh do Camera Connect đồng bộ.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                setStatus("Đã lưu ảnh vào Pictures/AnhNhanh.")
+            } catch (error: Exception) {
+                setStatus("Lưu ảnh thất bại: ${error.localizedMessage ?: "lỗi không xác định"}")
             }
         }
+    }
+
+    private fun loadPoseGuides(): List<PoseGuide> {
+        val json = assets.open("poses_lowpoly.json").bufferedReader().use { it.readText() }
+        val array = JSONArray(json)
+        return List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            PoseGuide(
+                id = item.getString("id"),
+                title = item.getString("title"),
+                group = item.getString("group"),
+                framing = item.getString("framing"),
+                lowPolyHint = item.getString("lowPolyHint")
+            )
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+
+    private fun setStatus(message: String) {
+        if (::statusView.isInitialized) statusView.text = message
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private data class PoseGuide(
+        val id: String,
+        val title: String,
+        val group: String,
+        val framing: String,
+        val lowPolyHint: String
+    )
+
+    private enum class Look(val title: String) {
+        Original("Gốc"), Warm("Ấm"), Cool("Mát"), Mono("Đen trắng"), Vivid("Rực")
+    }
+
+    private object ImageAdjustments {
+        fun render(source: Bitmap, look: Look): Bitmap {
+            val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(source.width * source.height)
+            source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+            pixels.indices.forEach { index ->
+                val color = pixels[index]
+                var red = color shr 16 and 0xff
+                var green = color shr 8 and 0xff
+                var blue = color and 0xff
+                val luminance = red * 0.299f + green * 0.587f + blue * 0.114f
+                when (look) {
+                    Look.Warm -> {
+                        red = (red * 1.06f).toInt().coerceAtMost(255)
+                        blue = (blue * 0.92f).toInt()
+                    }
+                    Look.Cool -> {
+                        blue = (blue * 1.08f).toInt().coerceAtMost(255)
+                        red = (red * 0.94f).toInt()
+                    }
+                    Look.Mono -> {
+                        red = luminance.toInt()
+                        green = luminance.toInt()
+                        blue = luminance.toInt()
+                    }
+                    Look.Vivid -> {
+                        red = ((red - luminance) * 1.18f + luminance).toInt()
+                        green = ((green - luminance) * 1.18f + luminance).toInt()
+                        blue = ((blue - luminance) * 1.18f + luminance).toInt()
+                    }
+                    Look.Original -> Unit
+                }
+                pixels[index] = (color and -0x1000000) or
+                    (red.coerceIn(0, 255) shl 16) or
+                    (green.coerceIn(0, 255) shl 8) or
+                    blue.coerceIn(0, 255)
+            }
+            output.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+            return output
+        }
+
+        fun autoEnhance(source: Bitmap): Bitmap {
+            val sampleStep = maxOf(1, source.width * source.height / 40_000)
+            var totalLuminance = 0L
+            var sampleCount = 0
+            var index = 0
+            while (index < source.width * source.height) {
+                val pixel = source.getPixel(index % source.width, index / source.width)
+                totalLuminance += (pixel shr 16 and 255) * 299L +
+                    (pixel shr 8 and 255) * 587L +
+                    (pixel and 255) * 114L
+                sampleCount++
+                index += sampleStep
+            }
+            val average = if (sampleCount == 0) 128f else totalLuminance.toFloat() / sampleCount / 1000f
+            val brightness = ((128f - average) / 255f).coerceIn(-0.18f, 0.22f)
+            val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(source.width * source.height)
+            source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+            pixels.indices.forEach { i ->
+                val pixel = pixels[i]
+                fun adjust(value: Int): Int =
+                    ((value - 128) * 1.08f + 128 + brightness * 255).toInt().coerceIn(0, 255)
+                pixels[i] = (pixel and -0x1000000) or
+                    (adjust(pixel shr 16 and 255) shl 16) or
+                    (adjust(pixel shr 8 and 255) shl 8) or
+                    adjust(pixel and 255)
+            }
+            output.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+            return output
+        }
+
+        fun rotate(source: Bitmap, degrees: Float): Bitmap {
+            val matrix = Matrix().apply { postRotate(degrees) }
+            return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        }
+
+        fun cropSquare(source: Bitmap): Bitmap {
+            val side = minOf(source.width, source.height)
+            return Bitmap.createBitmap(
+                source,
+                (source.width - side) / 2,
+                (source.height - side) / 2,
+                side,
+                side
+            )
+        }
+    }
+
+    companion object {
+        private const val PREFERENCES_NAME = "photo_editor"
+        private const val KEY_FOLDER_URI = "watch_folder"
+        private const val MAX_RECENT_PHOTOS = 30
     }
 }
 
-private fun decodeBitmap(resolver: ContentResolver, uri: Uri): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+private class RecentPhotoAdapter(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val onClick: (DetectedPhoto) -> Unit
+) : RecyclerView.Adapter<RecentPhotoAdapter.PhotoHolder>() {
+    private val items = mutableListOf<DetectedPhoto>()
 
-    var sampleSize = 1
-    while (bounds.outWidth / sampleSize > 3072 || bounds.outHeight / sampleSize > 3072) {
-        sampleSize *= 2
+    class PhotoHolder(val root: LinearLayout, val image: ImageView, val label: TextView) :
+        RecyclerView.ViewHolder(root) {
+        var imageLoadJob: Job? = null
     }
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-    }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-}
 
-private object ImageAdjustments {
-    fun render(source: Bitmap, look: Look, brightness: Float, contrast: Float): Bitmap {
-        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(source.width * source.height)
-        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-        for (index in pixels.indices) {
-            val color = pixels[index]
-            var red = (color shr 16) and 0xff
-            var green = (color shr 8) and 0xff
-            var blue = color and 0xff
-            val lum = (red * 0.299f + green * 0.587f + blue * 0.114f)
-            when (look) {
-                Look.Warm -> { red = (red * 1.06f).toInt().coerceAtMost(255); blue = (blue * 0.92f).toInt() }
-                Look.Cool -> { blue = (blue * 1.08f).toInt().coerceAtMost(255); red = (red * 0.94f).toInt() }
-                Look.Mono -> { red = lum.toInt(); green = lum.toInt(); blue = lum.toInt() }
-                Look.Vivid -> {
-                    red = ((red - lum) * 1.18f + lum).toInt()
-                    green = ((green - lum) * 1.18f + lum).toInt()
-                    blue = ((blue - lum) * 1.18f + lum).toInt()
-                }
-                Look.Original -> Unit
+    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): PhotoHolder {
+        val density = context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = RecyclerView.LayoutParams(dp(76), RecyclerView.LayoutParams.MATCH_PARENT)
+            setPadding(dp(3), dp(2), dp(3), dp(2))
+        }
+        val image = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(48))
+        }
+        val label = TextView(context).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 10f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(70), dp(18))
+        }
+        root.addView(image)
+        root.addView(label)
+        return PhotoHolder(root, image, label)
+    }
+
+    override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
+        val item = items[position]
+        holder.label.text = item.displayName
+        holder.image.tag = item.uri
+        holder.image.setImageResource(android.R.drawable.ic_menu_gallery)
+        holder.imageLoadJob?.cancel()
+        holder.imageLoadJob = scope.launch {
+            val thumbnail = withContext(Dispatchers.IO) {
+                decodeThumbnail(context, item.uri)
             }
-            fun adjust(value: Int): Int =
-                (((value - 128) * contrast) + 128 + brightness * 255).toInt().coerceIn(0, 255)
-            pixels[index] = (color and -0x1000000) or (adjust(red) shl 16) or (adjust(green) shl 8) or adjust(blue)
+            if (holder.image.tag == item.uri && thumbnail != null) holder.image.setImageBitmap(thumbnail)
         }
-        output.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-        return output
+        holder.root.setOnClickListener {
+            val currentPosition = holder.bindingAdapterPosition
+            if (currentPosition != RecyclerView.NO_POSITION) onClick(items[currentPosition])
+        }
     }
 
-    fun autoEnhance(source: Bitmap): Bitmap {
-        val sampleStep = maxOf(1, source.width * source.height / 40_000)
-        val samples = IntArray((source.width * source.height + sampleStep - 1) / sampleStep)
-        var count = 0
-        var index = 0
-        while (index < source.width * source.height) {
-            val x = index % source.width
-            val y = index / source.width
-            val pixel = source.getPixel(x, y)
-            samples[count++] = (pixel shr 16 and 255) * 299 + (pixel shr 8 and 255) * 587 + (pixel and 255) * 114
-            index += sampleStep
-        }
-        val average = if (count == 0) 128f else samples.take(count).average().toFloat() / 1000f
-        val brightness = ((128f - average) / 255f).coerceIn(-0.18f, 0.22f)
-        return render(source, Look.Original, brightness, 1.08f)
+    override fun onViewRecycled(holder: PhotoHolder) {
+        holder.imageLoadJob?.cancel()
+        holder.image.tag = null
+        holder.image.setImageDrawable(null)
+        super.onViewRecycled(holder)
     }
 
-    fun rotate(source: Bitmap, degrees: Float): Bitmap {
-        val matrix = Matrix().apply { postRotate(degrees) }
-        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    override fun getItemCount(): Int = items.size
+
+    fun submitList(photos: List<DetectedPhoto>) {
+        items.clear()
+        items.addAll(photos)
+        notifyDataSetChanged()
     }
 
-    fun crop(source: Bitmap, aspectWidth: Int, aspectHeight: Int): Bitmap {
-        val targetRatio = aspectWidth.toFloat() / aspectHeight
-        val sourceRatio = source.width.toFloat() / source.height
-        val width: Int
-        val height: Int
-        if (sourceRatio > targetRatio) {
-            height = source.height
-            width = (height * targetRatio).toInt()
-        } else {
-            width = source.width
-            height = (width / targetRatio).toInt()
-        }
-        return Bitmap.createBitmap(source, (source.width - width) / 2, (source.height - height) / 2, width, height)
+    private fun decodeThumbnail(context: Context, uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 160 || bounds.outHeight / sample > 160) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 }
