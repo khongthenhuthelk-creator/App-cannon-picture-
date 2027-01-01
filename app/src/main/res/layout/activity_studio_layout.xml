@@ -45,12 +45,11 @@
         android:layout_weight="1"
         android:background="#1D1B19">
 
-        <ImageView
-            android:id="@+id/ivMainPreview"
+        <vn.anhnhanh.editor.ui.BeforeAfterSplitView
+            android:id="@+id/beforeAfterPreview"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Ảnh đang chỉnh"
-            android:scaleType="fitCenter" />
+            android:contentDescription="Kéo để so sánh ảnh trước và sau chỉnh sửa" />
 
         <TextView
             android:id="@+id/tvEmptyPreview"
@@ -95,6 +94,51 @@
             android:layout_weight="1"
             android:text="Chuyên nghiệp" />
     </LinearLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/proToolbarScroll"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/proToolbarContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/proPresetCategoriesScroll"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/proPresetCategoriesContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/proPresetResultsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/proPresetResultsContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <HorizontalScrollView
         android:id="@+id/simpleStepScroll"
@@ -308,6 +352,6 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:minWidth="0dp"
-            android:text="Lưu" />
+            android:text="Xuất" />
     </LinearLayout>
 </LinearLayout>

@@ -44,6 +44,10 @@ import vn.anhnhanh.editor.ai.StubAiEditService
 import vn.anhnhanh.editor.camera.CanonConnectWatcher
 import vn.anhnhanh.editor.camera.CameraTetherGuide
 import vn.anhnhanh.editor.camera.DetectedPhoto
+import vn.anhnhanh.editor.export.ExportConfig
+import vn.anhnhanh.editor.export.ExportFormatOption
+import vn.anhnhanh.editor.export.ExportSheetDialog
+import vn.anhnhanh.editor.export.SharpenLevel
 import vn.anhnhanh.editor.state.BatchCopyOptions
 import vn.anhnhanh.editor.state.BatchEditorEngine
 import vn.anhnhanh.editor.state.EditorMode
@@ -51,10 +55,13 @@ import vn.anhnhanh.editor.state.EffectCatalog
 import vn.anhnhanh.editor.state.MakeupStyle
 import vn.anhnhanh.editor.state.PhotoEditorState
 import vn.anhnhanh.editor.state.SimpleStep
+import vn.anhnhanh.editor.ui.BeforeAfterSplitView
+import vn.anhnhanh.editor.ui.ProToolbarCatalog
+import vn.anhnhanh.editor.ui.ToolItem
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
-    private lateinit var imagePreview: ImageView
+    private lateinit var imagePreview: BeforeAfterSplitView
     private lateinit var emptyPreview: TextView
     private lateinit var statusView: TextView
     private lateinit var autoColorSwitch: Switch
@@ -81,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private val recentPhotos = mutableListOf<DetectedPhoto>()
     private val photoStates = mutableMapOf<String, PhotoEditorState>()
     private var aiPresets: List<AiPreset> = emptyList()
+    private val favoritePresetIds = mutableSetOf<String>()
+    private var activePresetCategory = ProToolbarCatalog.presetCategories.first()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +102,7 @@ class MainActivity : ComponentActivity() {
         configurePoses()
         configureLocalFilters()
         configureEditorModes()
+        configureProToolbar()
         configureEditorActions()
         configureAutoColor()
 
@@ -123,7 +133,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun bindViews() {
-        imagePreview = findViewById(R.id.ivMainPreview)
+        imagePreview = findViewById(R.id.beforeAfterPreview)
         emptyPreview = findViewById(R.id.tvEmptyPreview)
         statusView = findViewById(R.id.tvCanonStatus)
         autoColorSwitch = findViewById(R.id.switchAutoColor)
@@ -319,6 +329,104 @@ class MainActivity : ComponentActivity() {
         renderEditorPanels()
     }
 
+    private fun configureProToolbar() {
+        val toolbar = findViewById<LinearLayout>(R.id.proToolbarContainer)
+        ProToolbarCatalog.mainTools.forEach { tool ->
+            addEditorButton(toolbar, tool.label) { handleProTool(tool) }
+        }
+
+        val categories = findViewById<LinearLayout>(R.id.proPresetCategoriesContainer)
+        ProToolbarCatalog.presetCategories.forEach { category ->
+            addEditorButton(categories, category) {
+                activePresetCategory = category
+                populateProPresetResults()
+            }
+        }
+
+        favoritePresetIds += getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_FAVORITE_PRESETS, emptySet())
+            .orEmpty()
+        populateProPresetResults()
+        renderEditorPanels()
+    }
+
+    private fun handleProTool(tool: ToolItem) {
+        when (tool.id) {
+            "preset" -> {
+                activePresetCategory = ProToolbarCatalog.presetCategories.first()
+                populateProPresetResults()
+                setStatus("Chọn nhóm và preset trong thanh công cụ chuyên nghiệp.")
+            }
+            "color" -> setStatus("Chọn màu trong bảng màu ở bảng Chuyên nghiệp.")
+            "match" -> setStatus("Match màu chưa được cấu hình.")
+            "skin", "blemish", "remove_obj", "mask" -> {
+                val enabled = if (tool.id == "mask") !maskCanvas.isEnabled else true
+                maskCanvas.isEnabled = enabled
+                maskCanvas.visibility = if (enabled) View.VISIBLE else View.GONE
+                updateEditorState(
+                    editorState.copy(pro = editorState.pro.copy(hasRegionMask = enabled)),
+                    render = false
+                )
+                setStatus(
+                    if (enabled) "${tool.label}: vẽ vùng chọn; bộ xử lý tương ứng chưa được cấu hình."
+                    else "Đã tắt vùng mask."
+                )
+            }
+            "reshape" -> setStatus("Nắn dáng chưa được cấu hình.")
+            "bokeh" -> showEffectsDialog()
+            else -> setStatus("Công cụ ${tool.label} chưa được cấu hình.")
+        }
+    }
+
+    private fun populateProPresetResults() {
+        val container = findViewById<LinearLayout>(R.id.proPresetResultsContainer)
+        container.removeAllViews()
+        val presets = when (activePresetCategory) {
+            "Tất cả" -> aiPresets
+            "Yêu thích" -> aiPresets.filter { it.id in favoritePresetIds }
+            "BST1_Cinema" -> aiPresets.filter { it.category in setOf("camera_style", "app_style") }
+            "BST1_Cuoi" -> aiPresets.filter { it.category in setOf("portrait", "cn_beauty") }
+            "Ky_yeu" -> aiPresets.filter { it.category in setOf("portrait", "lighting") }
+            "Tet" -> aiPresets.filter {
+                it.id.contains("tet", ignoreCase = true) ||
+                    it.title.contains("tết", ignoreCase = true) ||
+                    it.category == "cn_beauty"
+            }
+            else -> emptyList()
+        }
+        if (presets.isEmpty()) {
+            addEditorButton(container, "Chưa có preset trong nhóm") {}
+            return
+        }
+        presets.forEach { preset ->
+            val label = if (preset.id in favoritePresetIds) "★ ${preset.title}" else preset.title
+            val button = Button(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener { aiPresetBar.selectPresetById(preset.id) }
+                setOnLongClickListener {
+                    if (!favoritePresetIds.add(preset.id)) favoritePresetIds.remove(preset.id)
+                    getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putStringSet(KEY_FAVORITE_PRESETS, favoritePresetIds.toSet())
+                        .apply()
+                    populateProPresetResults()
+                    setStatus(
+                        if (preset.id in favoritePresetIds) "Đã thêm ${preset.title} vào Yêu thích."
+                        else "Đã bỏ ${preset.title} khỏi Yêu thích."
+                    )
+                    true
+                }
+            }
+            container.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38)
+            ).apply {
+                marginEnd = dp(4)
+            })
+        }
+    }
+
     private fun addEditorButton(container: LinearLayout, title: String, onClick: () -> Unit) {
         container.addView(Button(this).apply {
             text = title
@@ -346,6 +454,9 @@ class MainActivity : ComponentActivity() {
         findViewById<View>(R.id.simpleStepScroll).visibility = if (simple) View.VISIBLE else View.GONE
         findViewById<View>(R.id.simpleStepTools).visibility = if (simple) View.VISIBLE else View.GONE
         findViewById<View>(R.id.proEditorPanel).visibility = if (simple) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.proToolbarScroll).visibility = if (simple) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.proPresetCategoriesScroll).visibility = if (simple) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.proPresetResultsScroll).visibility = if (simple) View.GONE else View.VISIBLE
         if (simple) renderSimpleStepTools()
     }
 
@@ -585,6 +696,8 @@ class MainActivity : ComponentActivity() {
                 val bitmap = withContext(Dispatchers.IO) { decodeBitmap(uri, 2048) }
                     ?: throw IOException("Không giải mã được ảnh.")
                 currentPhoto = bitmap
+                imagePreview.beforeBitmap = bitmap
+                imagePreview.afterBitmap = bitmap
                 val photoId = uri.toString()
                 editorState = photoStates[photoId] ?: PhotoEditorState(
                     photoId = photoId,
@@ -653,7 +766,8 @@ class MainActivity : ComponentActivity() {
                 }
                 currentBaseBitmap = base
                 currentPreview = preview
-                imagePreview.setImageBitmap(preview)
+                imagePreview.beforeBitmap = source
+                imagePreview.afterBitmap = preview
                 emptyPreview.visibility = View.GONE
             } catch (error: Exception) {
                 setStatus("Không thể xử lý ảnh: ${error.localizedMessage ?: "lỗi không xác định"}")
@@ -700,35 +814,136 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveCurrentImage() {
+        ExportSheetDialog(
+            context = this,
+            totalPhotos = recentPhotos.distinctBy { it.uri }.size
+        ) { config ->
+            exportImages(config)
+        }.show()
+    }
+
+    private fun exportImages(config: ExportConfig) {
+        if (config.format != ExportFormatOption.JPEG) {
+            setStatus(
+                "${config.format.label} chỉ được lưu làm cấu hình; cần native/backend để xuất 16-bit. " +
+                    "Chưa tạo tệp."
+            )
+            return
+        }
+        if (config.exportAll) {
+            exportAllRecentPhotos(config)
+            return
+        }
         val bitmap = currentPreview ?: run {
-            setStatus("Chọn ảnh trước khi lưu.")
+            setStatus("Chọn ảnh trước khi xuất.")
             return
         }
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, "AnhNhanh_${System.currentTimeMillis()}.jpg")
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AnhNhanh")
-                    }
-                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IOException("Không tạo được tệp ảnh.")
-                    try {
-                        contentResolver.openOutputStream(uri)?.use {
-                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) {
-                                throw IOException("Không mã hóa được ảnh.")
-                            }
-                        } ?: throw IOException("Không ghi được tệp ảnh.")
-                    } catch (error: Exception) {
-                        contentResolver.delete(uri, null, null)
-                        throw error
-                    }
+                val prepared = withContext(Dispatchers.Default) {
+                    applyExportOptions(bitmap, config)
                 }
-                setStatus("Đã lưu ảnh vào Pictures/AnhNhanh.")
+                writeJpeg(prepared, config.quality)
+                setStatus("Đã xuất JPEG vào Pictures/AnhNhanh. EXIF/GPS chưa được sao chép.")
             } catch (error: Exception) {
-                setStatus("Lưu ảnh thất bại: ${error.localizedMessage ?: "lỗi không xác định"}")
+                setStatus("Xuất ảnh thất bại: ${error.localizedMessage ?: "lỗi không xác định"}")
             }
+        }
+    }
+
+    private fun exportAllRecentPhotos(config: ExportConfig) {
+        val photos = recentPhotos.distinctBy { it.uri }
+        if (photos.isEmpty()) {
+            setStatus("Không có ảnh gần đây để xuất.")
+            return
+        }
+        val selectedPhotoId = editorState.photoId
+        val selectedPreview = currentPreview
+        val autoColorEnabled = autoColorSwitch.isChecked
+        val stateSnapshot = photoStates.toMap()
+        lifecycleScope.launch {
+            var completed = 0
+            for (photo in photos) {
+                try {
+                    val isCurrentPhoto = photo.uri.toString() == selectedPhotoId
+                    val output = if (isCurrentPhoto) {
+                        selectedPreview ?: throw IOException("Ảnh đang chọn chưa sẵn sàng.")
+                    } else {
+                        val source = withContext(Dispatchers.IO) { decodeBitmap(photo.uri, 2048) }
+                            ?: throw IOException("Không giải mã được ${photo.displayName}.")
+                        val state = stateSnapshot[photo.uri.toString()]
+                            ?: PhotoEditorState(photo.uri.toString())
+                        val autoNormalize = autoColorEnabled && state.autoNormalized
+                        withContext(Dispatchers.Default) { renderForExport(source, state, autoNormalize) }
+                    }
+                    val prepared = withContext(Dispatchers.Default) { applyExportOptions(output, config) }
+                    writeJpeg(prepared, config.quality)
+                    completed++
+                } catch (error: Exception) {
+                    setStatus(
+                        "Xuất hàng loạt dừng sau $completed/${photos.size} ảnh: " +
+                            (error.localizedMessage ?: "lỗi không xác định")
+                    )
+                    return@launch
+                }
+            }
+            setStatus("Đã xuất $completed/${photos.size} ảnh JPEG. EXIF/GPS chưa được sao chép.")
+        }
+    }
+
+    private fun renderForExport(source: Bitmap, state: PhotoEditorState, autoNormalize: Boolean): Bitmap {
+        val enhanced = if (autoNormalize) {
+            ImageAdjustments.autoEnhance(source)
+        } else {
+            source
+        }
+        val look = Look.entries.firstOrNull { it.name == state.presetId } ?: Look.Original
+        val adjusted = ImageAdjustments.render(enhanced, look)
+        val preset = aiPresets.firstOrNull { it.id == state.presetId }
+        val matrixPreset = preset?.matrixPreset ?: return adjusted
+        return ColorFilterEngine.applyMatrixPreset(
+            adjusted,
+            matrixPreset,
+            preset.strengthDefault.coerceIn(0f, 1f)
+        )
+    }
+
+    private fun applyExportOptions(bitmap: Bitmap, config: ExportConfig): Bitmap {
+        val maxEdge = config.longEdgePx
+        val scaled = if (maxEdge != null && maxOf(bitmap.width, bitmap.height) > maxEdge) {
+            val scale = maxEdge.toFloat() / maxOf(bitmap.width, bitmap.height)
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bitmap
+        }
+        return ImageAdjustments.sharpen(scaled, config.sharpen)
+    }
+
+    private suspend fun writeJpeg(bitmap: Bitmap, quality: Int) = withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put(
+                MediaStore.Images.Media.DISPLAY_NAME,
+                "AnhNhanh_${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}.jpg"
+            )
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AnhNhanh")
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("Không tạo được tệp ảnh.")
+        try {
+            contentResolver.openOutputStream(uri)?.use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(0, 100), output)) {
+                    throw IOException("Không mã hóa được ảnh.")
+                }
+            } ?: throw IOException("Không ghi được tệp ảnh.")
+        } catch (error: Exception) {
+            contentResolver.delete(uri, null, null)
+            throw error
         }
     }
 
@@ -857,11 +1072,59 @@ class MainActivity : ComponentActivity() {
                 side
             )
         }
+
+        fun sharpen(source: Bitmap, level: SharpenLevel): Bitmap {
+            val amount = when (level) {
+                SharpenLevel.OFF -> return source
+                SharpenLevel.LIGHT -> 0.12f
+                SharpenLevel.MEDIUM -> 0.24f
+                SharpenLevel.STRONG -> 0.4f
+            }
+            if (source.width < 3 || source.height < 3) return source
+
+            val width = source.width
+            val height = source.height
+            val input = IntArray(width * height)
+            source.getPixels(input, 0, width, 0, 0, width, height)
+            val output = input.copyOf()
+
+            fun channel(pixel: Int, shift: Int): Int = pixel shr shift and 0xff
+            fun sharpenChannel(center: Int, neighbors: Int): Int =
+                (center * (1f + 4f * amount) - neighbors * amount).toInt().coerceIn(0, 255)
+
+            for (y in 1 until height - 1) {
+                for (x in 1 until width - 1) {
+                    val index = y * width + x
+                    val center = input[index]
+                    val top = input[index - width]
+                    val bottom = input[index + width]
+                    val left = input[index - 1]
+                    val right = input[index + 1]
+                    val red = sharpenChannel(
+                        channel(center, 16),
+                        channel(top, 16) + channel(bottom, 16) + channel(left, 16) + channel(right, 16)
+                    )
+                    val green = sharpenChannel(
+                        channel(center, 8),
+                        channel(top, 8) + channel(bottom, 8) + channel(left, 8) + channel(right, 8)
+                    )
+                    val blue = sharpenChannel(
+                        channel(center, 0),
+                        channel(top, 0) + channel(bottom, 0) + channel(left, 0) + channel(right, 0)
+                    )
+                    output[index] = (center and -0x1000000) or (red shl 16) or (green shl 8) or blue
+                }
+            }
+            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(output, 0, width, 0, 0, width, height)
+            }
+        }
     }
 
     companion object {
         private const val PREFERENCES_NAME = "photo_editor"
         private const val KEY_FOLDER_URI = "watch_folder"
+        private const val KEY_FAVORITE_PRESETS = "favorite_preset_ids"
         private const val MAX_RECENT_PHOTOS = 30
         private const val NO_PHOTO_ID = "no-photo-selected"
     }
