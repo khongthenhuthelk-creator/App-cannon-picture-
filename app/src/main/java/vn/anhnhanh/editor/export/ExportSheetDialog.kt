@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -63,11 +64,13 @@ class ExportSheetDialog(
         val cbExif = CheckBox(context).apply {
             text = "Giữ thông tin máy ảnh (EXIF)"
             setTextColor(Color.WHITE)
+            maxLines = 1
             isChecked = config.keepExif
         }
         val cbGps = CheckBox(context).apply {
             text = "Giữ vị trí GPS"
             setTextColor(Color.WHITE)
+            maxLines = 1
             isChecked = config.keepGps
         }
         root.addView(cbExif)
@@ -81,6 +84,7 @@ class ExportSheetDialog(
             text = "Xuất ảnh đang chọn"
             setBackgroundColor(Color.parseColor("#F59E0B"))
             setTextColor(Color.BLACK)
+            maxLines = 1
             setOnClickListener {
                 onConfirmExport(
                     config.copy(
@@ -96,6 +100,7 @@ class ExportSheetDialog(
             text = "Xuất tất cả ($totalPhotos ảnh gần đây)"
             setBackgroundColor(Color.parseColor("#27272A"))
             setTextColor(Color.WHITE)
+            maxLines = 1
             setOnClickListener {
                 onConfirmExport(
                     config.copy(
@@ -139,14 +144,17 @@ class ExportSheetDialog(
         items: List<String>,
         selectedIndex: Int,
         onSelect: (Int) -> Unit
-    ): LinearLayout {
+    ): HorizontalScrollView {
         val buttons = mutableListOf<Button>()
-        return LinearLayout(context).apply {
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             items.forEachIndexed { index, label ->
                 val button = Button(context).apply {
                     text = label
                     isAllCaps = false
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    textSize = 12f
                     val active = index == selectedIndex
                     setBackgroundColor(Color.parseColor(if (active) "#F59E0B" else "#27272A"))
                     setTextColor(if (active) Color.BLACK else Color.WHITE)
@@ -160,14 +168,14 @@ class ExportSheetDialog(
                     }
                 }
                 buttons.add(button)
-                addView(button, LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f
-                ).apply {
+                addView(button, LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = dp(4)
                 })
             }
+        }
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
         }
     }
 
