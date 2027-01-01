@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
@@ -20,9 +21,15 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.ViewFlipper
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -65,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var emptyPreview: TextView
     private lateinit var statusView: TextView
     private lateinit var autoColorSwitch: Switch
+    private lateinit var watchNewPhotosSwitch: Switch
     private lateinit var folderButton: Button
     private lateinit var recentAdapter: RecentPhotoAdapter
     private lateinit var maskCanvas: MaskCanvasView
@@ -72,7 +80,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var poseHintView: TextView
     private lateinit var aiPresetBar: AiPresetBarView
     private lateinit var watcher: CanonConnectWatcher
-    private lateinit var pickImageLauncher: ActivityResultLauncher<String>
+    private lateinit var pickImageLauncher: ActivityResultLauncher<PickVisualMediaRequest>
     private lateinit var pickFolderLauncher: ActivityResultLauncher<Uri?>
     private lateinit var readPermissionLauncher: ActivityResultLauncher<String>
 
@@ -83,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private var selectedAiPreset: AiPreset? = null
     private var aiStrength = 0.5f
     private var activeLook = Look.Original
+    private var manualPhotoLocked = false
+    private var photoLoadGeneration = 0
     private var editorState = PhotoEditorState(photoId = NO_PHOTO_ID)
     private val aiService = StubAiEditService()
     private val recentPhotos = mutableListOf<DetectedPhoto>()
@@ -94,7 +104,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_studio_layout)
+        configureWindowInsets()
         bindViews()
+        autoColorSwitch.isChecked = false
+        watchNewPhotosSwitch.isChecked = false
         registerLaunchers()
         loadSavedFolder()
         configureRecentPhotos()
@@ -103,28 +116,31 @@ class MainActivity : ComponentActivity() {
         configureLocalFilters()
         configureEditorModes()
         configureProToolbar()
+        configureStudioTabs()
         configureEditorActions()
-        configureAutoColor()
 
         watcher = CanonConnectWatcher(
             context = this,
             scope = lifecycleScope,
-            onNewPhotoDetected = { photo ->
-                setStatus("Ảnh Canon mới: ${photo.displayName}")
+            onNewPhotoDetected = onNewPhotoDetected@{ photo ->
+                if (!watchNewPhotosSwitch.isChecked || manualPhotoLocked) return@onNewPhotoDetected
+                setStatus("Ảnh mới: ${photo.displayName}")
                 addRecentPhoto(photo)
-                loadPhoto(photo.uri)
+                loadPhoto(photo.uri, fromWatcher = true)
             },
             onScanError = ::setStatus
         )
+        configureAutoColor()
+        configureWatchNewPhotos()
 
-        if (autoColorSwitch.isChecked && !hasMediaReadPermission()) {
+        if (watchNewPhotosSwitch.isChecked && !hasMediaReadPermission()) {
             requestMediaReadPermission()
         }
     }
 
     override fun onStart() {
         super.onStart()
-        if (::watcher.isInitialized && autoColorSwitch.isChecked) startWatcher()
+        if (::watcher.isInitialized && watchNewPhotosSwitch.isChecked) startWatcher()
     }
 
     override fun onStop() {
@@ -137,6 +153,7 @@ class MainActivity : ComponentActivity() {
         emptyPreview = findViewById(R.id.tvEmptyPreview)
         statusView = findViewById(R.id.tvCanonStatus)
         autoColorSwitch = findViewById(R.id.switchAutoColor)
+        watchNewPhotosSwitch = findViewById(R.id.switchWatchNewPhotos)
         folderButton = findViewById(R.id.btnPickCanonFolder)
         maskCanvas = findViewById(R.id.maskCanvas)
         lowPolyOverlay = findViewById(R.id.lowPolyOverlay)
@@ -145,8 +162,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun registerLaunchers() {
-        pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        pickImageLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
+                manualPhotoLocked = !watchNewPhotosSwitch.isChecked
                 val name = queryDisplayName(uri) ?: "Ảnh đã chọn"
                 addRecentPhoto(DetectedPhoto(uri, name, System.currentTimeMillis() / 1000L, "Đã chọn"))
                 loadPhoto(uri)
@@ -176,7 +194,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 setStatus("Chưa có quyền thư viện ảnh. Chọn thư mục Camera Connect để quét bằng SAF.")
             }
-            if (autoColorSwitch.isChecked) startWatcher()
+            if (watchNewPhotosSwitch.isChecked) startWatcher()
         }
     }
 
@@ -241,6 +259,9 @@ class MainActivity : ComponentActivity() {
             container.addView(Button(this).apply {
                 text = pose.title
                 isAllCaps = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                textSize = 13f
                 setOnClickListener {
                     lowPolyOverlay.framingMode = pose.framing
                     lowPolyOverlay.visibility = View.VISIBLE
@@ -268,6 +289,8 @@ class MainActivity : ComponentActivity() {
             container.addView(Button(this).apply {
                 text = look.title
                 isAllCaps = false
+                maxLines = 1
+                textSize = 13f
                 setOnClickListener {
                     activeLook = look
                     selectedAiPreset = null
@@ -350,6 +373,21 @@ class MainActivity : ComponentActivity() {
         renderEditorPanels()
     }
 
+    private fun configureStudioTabs() {
+        val pages = findViewById<ViewFlipper>(R.id.studioPages)
+        listOf(
+            R.id.btnTabEdit to 0,
+            R.id.btnTabAi to 1,
+            R.id.btnTabRecent to 2,
+            R.id.btnTabPose to 3,
+            R.id.btnTabColor to 4
+        ).forEach { (buttonId, page) ->
+            findViewById<Button>(buttonId).setOnClickListener {
+                pages.displayedChild = page
+            }
+        }
+    }
+
     private fun handleProTool(tool: ToolItem) {
         when (tool.id) {
             "preset" -> {
@@ -403,6 +441,9 @@ class MainActivity : ComponentActivity() {
             val button = Button(this).apply {
                 text = label
                 isAllCaps = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                textSize = 13f
                 setOnClickListener { aiPresetBar.selectPresetById(preset.id) }
                 setOnLongClickListener {
                     if (!favoritePresetIds.add(preset.id)) favoritePresetIds.remove(preset.id)
@@ -431,6 +472,9 @@ class MainActivity : ComponentActivity() {
         container.addView(Button(this).apply {
             text = title
             isAllCaps = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = 13f
             setOnClickListener { onClick() }
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -468,6 +512,7 @@ class MainActivity : ComponentActivity() {
                 container.addView(CheckBox(this).apply {
                     text = "Tự cân sáng và tương phản"
                     setTextColor(android.graphics.Color.WHITE)
+                    maxLines = 1
                     isChecked = editorState.autoNormalized
                     setOnCheckedChangeListener { _, checked ->
                         updateEditorState(editorState.copy(autoNormalized = checked), render = true)
@@ -489,6 +534,7 @@ class MainActivity : ComponentActivity() {
                 container.addView(CheckBox(this).apply {
                     text = "Làm mịn da"
                     setTextColor(android.graphics.Color.WHITE)
+                    maxLines = 1
                     isChecked = settings.skinEnabled
                     setOnCheckedChangeListener { _, checked ->
                         updateEditorState(editorState.copy(portrait = editorState.portrait.copy(skinEnabled = checked)), render = false)
@@ -498,6 +544,7 @@ class MainActivity : ComponentActivity() {
                 container.addView(CheckBox(this).apply {
                     text = "Giữ nốt ruồi"
                     setTextColor(android.graphics.Color.WHITE)
+                    maxLines = 1
                     isChecked = settings.keepMoles
                     setOnCheckedChangeListener { _, checked ->
                         updateEditorState(editorState.copy(portrait = editorState.portrait.copy(keepMoles = checked)), render = false)
@@ -617,7 +664,9 @@ class MainActivity : ComponentActivity() {
 
     private fun configureEditorActions() {
         findViewById<Button>(R.id.btnPickImage).setOnClickListener {
-            pickImageLauncher.launch("image/*")
+            pickImageLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
         }
         findViewById<Button>(R.id.btnRotate).setOnClickListener {
             currentPhoto?.let {
@@ -642,13 +691,44 @@ class MainActivity : ComponentActivity() {
     private fun configureAutoColor() {
         autoColorSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked) {
-                if (!hasMediaReadPermission()) requestMediaReadPermission()
-                startWatcher()
                 currentPhoto?.let { renderCurrentPhoto() }
+                setStatus("AutoColor đã bật cho ảnh đang chọn.")
             } else {
-                watcher.stop()
+                currentPhoto?.let { renderCurrentPhoto() }
                 setStatus("AutoColor đã tắt.")
             }
+        }
+    }
+
+    private fun configureWatchNewPhotos() {
+        watchNewPhotosSwitch.setOnCheckedChangeListener { _, watching ->
+            manualPhotoLocked = !watching && currentPhoto != null
+            if (watching) {
+                if (!hasMediaReadPermission()) requestMediaReadPermission()
+                startWatcher()
+            } else {
+                if (::watcher.isInitialized) watcher.stop()
+                setStatus("Theo dõi ảnh mới đã tắt; ảnh đang chọn được giữ nguyên.")
+            }
+        }
+    }
+
+    private fun configureWindowInsets() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.isNavigationBarContrastEnforced = false
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        val root = findViewById<View>(R.id.studioRoot)
+        val left = root.paddingLeft
+        val right = root.paddingRight
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(left, systemBars.top, right, systemBars.bottom)
+            windowInsets
         }
     }
 
@@ -673,28 +753,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startWatcher() {
-        if (!::watcher.isInitialized || !autoColorSwitch.isChecked) return
+        if (!::watcher.isInitialized || !watchNewPhotosSwitch.isChecked) return
         watcher.startAutoColorLoop(selectedFolderUri)
         if (!hasMediaReadPermission() && selectedFolderUri == null) {
             setStatus("Cấp quyền đọc ảnh hoặc chọn thư mục SAF để quét Camera Connect.")
         } else {
-            setStatus("AutoColor đang quét ảnh Canon mỗi giây.")
+            setStatus("Đang theo dõi ảnh mới; ảnh đã chọn sẽ chỉ đổi khi có ảnh mới.")
         }
     }
 
     private fun restartWatcherIfEnabled() {
-        if (autoColorSwitch.isChecked && ::watcher.isInitialized) {
+        if (watchNewPhotosSwitch.isChecked && ::watcher.isInitialized) {
             watcher.stop()
             startWatcher()
         }
     }
 
-    private fun loadPhoto(uri: Uri) {
+    private fun loadPhoto(uri: Uri, fromWatcher: Boolean = false) {
+        val generation = ++photoLoadGeneration
         lifecycleScope.launch {
             setStatus("Đang mở ảnh...")
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeBitmap(uri, 2048) }
                     ?: throw IOException("Không giải mã được ảnh.")
+                if (generation != photoLoadGeneration) return@launch
+                if (fromWatcher && (!watchNewPhotosSwitch.isChecked || manualPhotoLocked)) return@launch
                 currentPhoto = bitmap
                 imagePreview.beforeBitmap = bitmap
                 imagePreview.afterBitmap = bitmap
@@ -737,6 +820,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadRecentPhoto(photo: DetectedPhoto) {
+        manualPhotoLocked = !watchNewPhotosSwitch.isChecked
         loadPhoto(photo.uri)
         setStatus("Đang mở ${photo.displayName} · ${photo.sourceFolder}")
     }

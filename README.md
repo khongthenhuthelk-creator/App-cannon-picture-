@@ -1,6 +1,6 @@
 # Ảnh Nhanh (Android)
 
-Ứng dụng Android Kotlin/Jetpack Compose chỉnh ảnh cơ bản: mở ảnh, cân sáng và tương phản, áp dụng các preset màu tự thiết kế, xoay, cắt vuông giữa ảnh, tự cân sáng theo độ sáng trung bình và lưu ảnh JPEG vào `Pictures/AnhNhanh`. Tính năng tự chỉnh hiện là thuật toán xử lý ảnh cục bộ, chưa dùng mô hình AI, nhận diện ngược sáng theo chủ thể hay sửa mắt đỏ.
+Ứng dụng Android Kotlin chỉnh ảnh cơ bản: chọn ảnh bằng Android Photo Picker, cân sáng và tương phản, áp dụng preset màu, xoay/cắt ảnh và xem so sánh trước/sau bằng thanh kéo. AutoColor và theo dõi ảnh mới là hai chế độ riêng; cả hai mặc định tắt. Ảnh chọn thủ công được giữ nguyên cho tới khi bật theo dõi ảnh mới.
 
 ## Hiệu ứng AI
 
@@ -8,11 +8,15 @@ Danh sách preset nằm trong `app/src/main/assets/presets.json` và `presets_ex
 
 ## Canon Connect và hướng dẫn pose
 
-Màn hình studio quét MediaStore các thư mục Canon/Camera Connect mỗi giây khi Activity đang hiển thị và AutoColor bật. Nếu Android không cho truy cập vị trí của Camera Connect, chọn thư mục ảnh qua SAF; cây SAF được quét giới hạn ba cấp. Android có thể dừng quét khi ứng dụng ở nền. `poses_lowpoly.json` cung cấp các pose và framing để bật lưới hướng dẫn; đây là overlay bố cục, không phải ảnh 3D được sinh tự động.
+Màn hình studio chỉ quét MediaStore các thư mục Canon/Camera Connect mỗi giây khi bật **Theo dõi ảnh mới** và Activity đang hiển thị. AutoColor chỉ điều khiển cân sáng cho ảnh, không tự bật watcher. Nếu Android không cho truy cập vị trí Camera Connect, chọn thư mục qua SAF; cây SAF được quét giới hạn ba cấp. `poses_lowpoly.json` cung cấp các pose và framing để bật lưới hướng dẫn; đây là overlay bố cục, không phải ảnh 3D được sinh tự động.
 
-## Theo dõi thư mục Camera Connect
+## Điều khiển studio và theo dõi Camera Connect
 
-Chọn **Theo dõi thư mục** và cấp quyền cho thư mục ảnh Camera Connect trong Android Storage Access Framework. Khi ứng dụng đang mở, thư mục được kiểm tra mỗi giây; ảnh mới xuất hiện sẽ được mở để chỉnh sửa. Android sẽ dừng hoặc giới hạn hoạt động khi ứng dụng ở nền, do đó đây không phải dịch vụ đồng bộ nền liên tục.
+Chọn **Thư mục**, cấp quyền cho thư mục ảnh trong Android Storage Access Framework rồi bật **Theo dõi ảnh mới**. Khi tắt theo dõi, watcher không được phép thay ảnh đang chọn. Các công cụ AI, ảnh gần đây, pose và preset màu được chia thành tab để dành phần lớn màn hình cho ảnh trước/sau. Android sẽ dừng hoặc giới hạn hoạt động khi ứng dụng ở nền; đây không phải dịch vụ đồng bộ nền liên tục.
+
+## Xuất ảnh
+
+JPEG được ghi vào `Pictures/AnhNhanh`; hiện dùng ảnh xử lý tối đa 2048 px. TIFF 16-bit và PNG 16-bit chỉ lưu cấu hình trong giao diện, cần native/backend để xuất dữ liệu 16-bit thực sự. EXIF/GPS chưa được sao chép.
 
 ## Camera Canon qua cáp
 

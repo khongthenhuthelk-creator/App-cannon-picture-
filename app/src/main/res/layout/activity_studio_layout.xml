@@ -1,43 +1,62 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/studioRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#12100E"
     android:orientation="vertical">
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
+        android:layout_height="48dp"
+        android:scrollbars="none">
 
-        <Switch
-            android:id="@+id/switchAutoColor"
+        <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="AutoColor 1s"
-            android:textColor="#FFFFFF" />
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tvCanonStatus"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:paddingHorizontal="8dp"
-            android:text="Canon: đang chờ ảnh..."
-            android:textColor="#FBBF24"
-            android:textSize="12sp" />
+            <Switch
+                android:id="@+id/switchAutoColor"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="false"
+                android:maxLines="1"
+                android:text="AutoColor"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/btnPickCanonFolder"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:text="Thư mục" />
-    </LinearLayout>
+            <Switch
+                android:id="@+id/switchWatchNewPhotos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="false"
+                android:maxLines="1"
+                android:text="Theo dõi ảnh mới"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnPickCanonFolder"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:text="Thư mục"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <TextView
+        android:id="@+id/tvCanonStatus"
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingHorizontal="8dp"
+        android:text="Canon: đang chờ ảnh..."
+        android:textColor="#FBBF24"
+        android:textSize="12sp" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -56,7 +75,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="Chọn ảnh hoặc bật AutoColor để chờ ảnh Canon"
+            android:text="Chọn ảnh hoặc bật theo dõi ảnh mới"
             android:textColor="#B8B3AD"
             android:textSize="14sp" />
 
@@ -74,123 +93,333 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnSimpleMode"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:text="Đơn giản" />
-
-        <Button
-            android:id="@+id/btnProMode"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:text="Chuyên nghiệp" />
-    </LinearLayout>
-
     <HorizontalScrollView
-        android:id="@+id/proToolbarScroll"
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/proToolbarContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <HorizontalScrollView
-        android:id="@+id/proPresetCategoriesScroll"
-        android:layout_width="match_parent"
-        android:layout_height="38dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/proPresetCategoriesContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <HorizontalScrollView
-        android:id="@+id/proPresetResultsScroll"
+        android:id="@+id/studioTabsScroll"
         android:layout_width="match_parent"
         android:layout_height="40dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/proPresetResultsContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <HorizontalScrollView
-        android:id="@+id/simpleStepScroll"
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
         android:scrollbars="none">
 
         <LinearLayout
-            android:id="@+id/simpleStepContainer"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnTabEdit"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:maxLines="1"
+                android:text="Chỉnh"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnTabAi"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:maxLines="1"
+                android:text="Preset AI"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnTabRecent"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:maxLines="1"
+                android:text="Ảnh gần đây"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnTabPose"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:maxLines="1"
+                android:text="Pose"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnTabColor"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:maxLines="1"
+                android:text="Màu"
+                android:textSize="13sp" />
+        </LinearLayout>
     </HorizontalScrollView>
 
-    <LinearLayout
-        android:id="@+id/simpleStepTools"
+    <ViewFlipper
+        android:id="@+id/studioPages"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp" />
+        android:layout_height="0dp"
+        android:layout_weight="0.28"
+        android:measureAllChildren="false">
 
-    <LinearLayout
-        android:id="@+id/proEditorPanel"
-        android:layout_width="match_parent"
-        android:layout_height="108dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp"
-        android:visibility="gone">
+        <ScrollView
+            android:id="@+id/pageEdit"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSimpleMode"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:maxLines="1"
+                            android:text="Đơn giản"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btnProMode"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:maxLines="1"
+                            android:text="Chuyên nghiệp"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:id="@+id/simpleStepScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/simpleStepContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/simpleStepTools"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="4dp" />
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:id="@+id/proToolbarScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/proToolbarContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:id="@+id/proPresetCategoriesScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="36dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/proPresetCategoriesContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:id="@+id/proPresetResultsScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/proPresetResultsContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <LinearLayout
+                    android:id="@+id/proEditorPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="100dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="4dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:padding="4dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="Bảng màu"
+                            android:textColor="#FFE8B0"
+                            android:textSize="12sp" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/proPaletteContainer"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="match_parent"
+                        android:background="#66555555" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1.2"
+                        android:orientation="vertical"
+                        android:padding="4dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="Công cụ"
+                            android:textColor="#FFE8B0"
+                            android:textSize="12sp" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/proToolsContainer"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <ScrollView
+            android:id="@+id/pageAi"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true">
+
+            <vn.anhnhanh.editor.ai.AiPresetBarView
+                android:id="@+id/aiPresetBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </ScrollView>
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/pageRecent"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="1"
             android:orientation="vertical"
-            android:padding="4dp">
+            android:paddingHorizontal="6dp">
 
             <TextView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Bảng màu"
-                android:textColor="#FFE8B0"
+                android:layout_height="24dp"
+                android:maxLines="1"
+                android:text="Ảnh gần đây"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp" />
 
-            <HorizontalScrollView
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvRecentPhotos"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="72dp"
+                android:paddingHorizontal="4dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/pagePose"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp">
+
+                <TextView
+                    android:id="@+id/tvPoseHint"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Pose / low-poly"
+                    android:textColor="#FFE8B0"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnToggleLowPoly"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:maxLines="1"
+                    android:minHeight="0dp"
+                    android:minWidth="0dp"
+                    android:text="Guide: Tắt"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:id="@+id/poseScroll"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
                 android:scrollbars="none">
 
                 <LinearLayout
-                    android:id="@+id/proPaletteContainer"
+                    android:id="@+id/poseContainer"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:gravity="center_vertical"
@@ -198,160 +427,71 @@
             </HorizontalScrollView>
         </LinearLayout>
 
-        <View
-            android:layout_width="1dp"
+        <HorizontalScrollView
+            android:id="@+id/pageColor"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#66555555" />
+            android:scrollbars="none">
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1.2"
-            android:orientation="vertical"
-            android:padding="4dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Công cụ"
-                android:textColor="#FFE8B0"
-                android:textSize="12sp" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:id="@+id/filterContainer"
+                android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:scrollbars="none">
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </ViewFlipper>
 
-                <LinearLayout
-                    android:id="@+id/proToolsContainer"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPickImage"
+                android:layout_width="100dp"
+                android:layout_height="44dp"
+                android:maxLines="1"
+                android:text="Chọn ảnh"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnRotate"
+                android:layout_width="68dp"
+                android:layout_height="44dp"
+                android:maxLines="1"
+                android:text="Xoay"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnCrop"
+                android:layout_width="68dp"
+                android:layout_height="44dp"
+                android:maxLines="1"
+                android:text="Cắt"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnAutoEnhance"
+                android:layout_width="68dp"
+                android:layout_height="44dp"
+                android:maxLines="1"
+                android:text="Auto"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnSave"
+                android:layout_width="76dp"
+                android:layout_height="44dp"
+                android:maxLines="1"
+                android:text="Xuất"
+                android:textSize="13sp" />
         </LinearLayout>
-    </LinearLayout>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingTop="4dp"
-        android:text="Ảnh gần đây"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvRecentPhotos"
-        android:layout_width="match_parent"
-        android:layout_height="70dp"
-        android:paddingHorizontal="6dp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
-
-        <TextView
-            android:id="@+id/tvPoseHint"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Pose / low-poly"
-            android:textColor="#FFE8B0"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnToggleLowPoly"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minHeight="0dp"
-            android:minWidth="0dp"
-            android:text="Guide: Tắt" />
-    </LinearLayout>
-
-    <HorizontalScrollView
-        android:id="@+id/poseScroll"
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:fillViewport="false"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/poseContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
     </HorizontalScrollView>
-
-    <vn.anhnhanh.editor.ai.AiPresetBarView
-        android:id="@+id/aiPresetBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/filterContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp">
-
-        <Button
-            android:id="@+id/btnPickImage"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="Ảnh" />
-
-        <Button
-            android:id="@+id/btnRotate"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="Xoay" />
-
-        <Button
-            android:id="@+id/btnCrop"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="Cắt vuông" />
-
-        <Button
-            android:id="@+id/btnAutoEnhance"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="Auto" />
-
-        <Button
-            android:id="@+id/btnSave"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="Xuất" />
-    </LinearLayout>
 </LinearLayout>

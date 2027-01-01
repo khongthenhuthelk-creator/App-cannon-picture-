@@ -29,9 +29,21 @@ class AiPresetBarView @JvmOverloads constructor(
         textSize = 12f
     }
     private val strengthSeekBar = SeekBar(context).apply { max = 100 }
-    private val btnMask = Button(context).apply { text = "Mask: Tắt" }
-    private val btnClearMask = Button(context).apply { text = "Xóa mask" }
-    private val btnApply = Button(context).apply { text = "Áp dụng / xem trước" }
+    private val btnMask = Button(context).apply {
+        text = "Mask: Tắt"
+        maxLines = 1
+        textSize = 12f
+    }
+    private val btnClearMask = Button(context).apply {
+        text = "Xóa mask"
+        maxLines = 1
+        textSize = 12f
+    }
+    private val btnApply = Button(context).apply {
+        text = "Áp dụng"
+        maxLines = 1
+        textSize = 12f
+    }
     private var presetIds: List<String> = emptyList()
     private var presets: List<AiPreset> = emptyList()
     private var selectedPreset: AiPreset? = null
@@ -49,12 +61,16 @@ class AiPresetBarView @JvmOverloads constructor(
         addView(strengthLabel)
         addView(strengthSeekBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
-        addView(LinearLayout(context).apply {
+        val maskActions = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(btnMask, LayoutParams(0, dp(42), 1f))
-            addView(btnClearMask, LayoutParams(0, dp(42), 1f))
-            addView(btnApply, LayoutParams(0, dp(42), 1.5f))
+            addView(btnMask, LayoutParams(dp(96), dp(42)))
+            addView(btnClearMask, LayoutParams(dp(88), dp(42)))
+            addView(btnApply, LayoutParams(dp(96), dp(42)))
+        }
+        addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(maskActions)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         strengthSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -87,6 +103,9 @@ class AiPresetBarView @JvmOverloads constructor(
             chipContainer.addView(Button(context).apply {
                 text = if (preset.needsMask) "${preset.title} *" else preset.title
                 isAllCaps = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                textSize = 13f
                 setOnClickListener { selectPreset(preset) }
             })
         }
