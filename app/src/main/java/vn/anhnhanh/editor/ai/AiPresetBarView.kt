@@ -33,6 +33,7 @@ class AiPresetBarView @JvmOverloads constructor(
     private val btnClearMask = Button(context).apply { text = "Xóa mask" }
     private val btnApply = Button(context).apply { text = "Áp dụng / xem trước" }
     private var presetIds: List<String> = emptyList()
+    private var presets: List<AiPreset> = emptyList()
     private var selectedPreset: AiPreset? = null
     private var maskEnabled = false
 
@@ -78,6 +79,7 @@ class AiPresetBarView @JvmOverloads constructor(
 
     fun setPresets(items: List<AiPreset>) {
         val ids = items.map { it.id }
+        presets = items
         if (ids == presetIds) return
         presetIds = ids
         chipContainer.removeAllViews()
@@ -101,6 +103,10 @@ class AiPresetBarView @JvmOverloads constructor(
         strengthLabel.text = "Cường độ: 50%"
         maskEnabled = false
         updateMaskButton()
+    }
+
+    fun selectPresetById(id: String) {
+        presets.firstOrNull { it.id == id }?.let(::selectPreset)
     }
 
     private fun selectPreset(preset: AiPreset) {

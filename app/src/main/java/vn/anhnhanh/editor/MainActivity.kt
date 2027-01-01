@@ -1,6 +1,7 @@
 package vn.anhnhanh.editor
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -40,7 +42,15 @@ import vn.anhnhanh.editor.ai.LowPolyGuideOverlayView
 import vn.anhnhanh.editor.ai.MaskCanvasView
 import vn.anhnhanh.editor.ai.StubAiEditService
 import vn.anhnhanh.editor.camera.CanonConnectWatcher
+import vn.anhnhanh.editor.camera.CameraTetherGuide
 import vn.anhnhanh.editor.camera.DetectedPhoto
+import vn.anhnhanh.editor.state.BatchCopyOptions
+import vn.anhnhanh.editor.state.BatchEditorEngine
+import vn.anhnhanh.editor.state.EditorMode
+import vn.anhnhanh.editor.state.EffectCatalog
+import vn.anhnhanh.editor.state.MakeupStyle
+import vn.anhnhanh.editor.state.PhotoEditorState
+import vn.anhnhanh.editor.state.SimpleStep
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
@@ -66,8 +76,11 @@ class MainActivity : ComponentActivity() {
     private var selectedAiPreset: AiPreset? = null
     private var aiStrength = 0.5f
     private var activeLook = Look.Original
+    private var editorState = PhotoEditorState(photoId = NO_PHOTO_ID)
     private val aiService = StubAiEditService()
     private val recentPhotos = mutableListOf<DetectedPhoto>()
+    private val photoStates = mutableMapOf<String, PhotoEditorState>()
+    private var aiPresets: List<AiPreset> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +92,7 @@ class MainActivity : ComponentActivity() {
         configureAiPresets()
         configurePoses()
         configureLocalFilters()
+        configureEditorModes()
         configureEditorActions()
         configureAutoColor()
 
@@ -171,11 +185,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun configureAiPresets() {
-        aiPresetBar.setPresets(AiPresetRepository(this).loadAllPresets())
+        aiPresets = AiPresetRepository(this).loadAllPresets()
+        aiPresetBar.setPresets(aiPresets)
         aiPresetBar.listener = object : AiPresetBarView.Listener {
             override fun onPresetSelected(preset: AiPreset) {
                 selectedAiPreset = preset
                 aiStrength = preset.strengthDefault.coerceIn(0f, 1f)
+                activeLook = Look.Original
+                updateEditorState(editorState.copy(presetId = preset.id), render = false)
                 maskCanvas.clearMask()
                 renderCurrentPhoto()
                 setStatus(
@@ -243,6 +260,9 @@ class MainActivity : ComponentActivity() {
                 isAllCaps = false
                 setOnClickListener {
                     activeLook = look
+                    selectedAiPreset = null
+                    aiPresetBar.clearSelection()
+                    updateEditorState(editorState.copy(presetId = look.name), render = false)
                     renderCurrentPhoto()
                 }
             }, LinearLayout.LayoutParams(
@@ -250,6 +270,238 @@ class MainActivity : ComponentActivity() {
                 dp(40)
             ))
         }
+    }
+
+    private fun configureEditorModes() {
+        findViewById<Button>(R.id.btnSimpleMode).setOnClickListener {
+            updateEditorState(editorState.copy(mode = EditorMode.SIMPLE), render = false)
+        }
+        findViewById<Button>(R.id.btnProMode).setOnClickListener {
+            updateEditorState(editorState.copy(mode = EditorMode.PRO), render = false)
+        }
+
+        val stepContainer = findViewById<LinearLayout>(R.id.simpleStepContainer)
+        SimpleStep.entries.forEach { step ->
+            stepContainer.addView(Button(this).apply {
+                text = step.title
+                isAllCaps = false
+                setOnClickListener {
+                    updateEditorState(editorState.copy(simpleStep = step), render = false)
+                    renderEditorPanels()
+                }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38)
+            ).apply {
+                marginEnd = dp(4)
+            })
+        }
+
+        val palette = findViewById<LinearLayout>(R.id.proPaletteContainer)
+        Look.entries.filterNot { it == Look.Original }.forEach { look ->
+            addEditorButton(palette, look.title) {
+                activeLook = look
+                selectedAiPreset = null
+                aiPresetBar.clearSelection()
+                updateEditorState(editorState.copy(presetId = look.name), render = true)
+            }
+        }
+
+        val tools = findViewById<LinearLayout>(R.id.proToolsContainer)
+        addEditorButton(tools, "Hiệu ứng") { showEffectsDialog() }
+        addEditorButton(tools, "Batch") { runBatchCopy() }
+        addEditorButton(tools, "Canon") { showCameraTetherGuide() }
+        addEditorButton(tools, "Histogram") {
+            val enabled = !editorState.pro.histogramEnabled
+            updateEditorState(editorState.copy(pro = editorState.pro.copy(histogramEnabled = enabled)), render = false)
+            setStatus(if (enabled) "Đã bật cài đặt histogram." else "Đã tắt cài đặt histogram.")
+        }
+        renderEditorPanels()
+    }
+
+    private fun addEditorButton(container: LinearLayout, title: String, onClick: () -> Unit) {
+        container.addView(Button(this).apply {
+            text = title
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(40)
+        ).apply {
+            marginEnd = dp(4)
+        })
+    }
+
+    private fun updateEditorState(state: PhotoEditorState, render: Boolean) {
+        editorState = state
+        if (state.photoId != NO_PHOTO_ID) photoStates[state.photoId] = state
+        renderEditorPanels()
+        if (render) renderCurrentPhoto()
+    }
+
+    private fun renderEditorPanels() {
+        val simple = editorState.mode == EditorMode.SIMPLE
+        findViewById<Button>(R.id.btnSimpleMode).text = if (simple) "✓ Đơn giản" else "Đơn giản"
+        findViewById<Button>(R.id.btnProMode).text = if (simple) "Chuyên nghiệp" else "✓ Chuyên nghiệp"
+        findViewById<View>(R.id.simpleStepScroll).visibility = if (simple) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.simpleStepTools).visibility = if (simple) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.proEditorPanel).visibility = if (simple) View.GONE else View.VISIBLE
+        if (simple) renderSimpleStepTools()
+    }
+
+    private fun renderSimpleStepTools() {
+        val container = findViewById<LinearLayout>(R.id.simpleStepTools)
+        container.removeAllViews()
+        when (editorState.simpleStep) {
+            SimpleStep.AUTO_NORMALIZE -> {
+                container.addView(CheckBox(this).apply {
+                    text = "Tự cân sáng và tương phản"
+                    setTextColor(android.graphics.Color.WHITE)
+                    isChecked = editorState.autoNormalized
+                    setOnCheckedChangeListener { _, checked ->
+                        updateEditorState(editorState.copy(autoNormalized = checked), render = true)
+                    }
+                })
+            }
+            SimpleStep.PRESET_COLOR -> {
+                Look.entries.forEach { look ->
+                    addEditorButton(container, look.title) {
+                        activeLook = look
+                        selectedAiPreset = null
+                        aiPresetBar.clearSelection()
+                        updateEditorState(editorState.copy(presetId = look.name), render = true)
+                    }
+                }
+            }
+            SimpleStep.PORTRAIT -> {
+                val settings = editorState.portrait
+                container.addView(CheckBox(this).apply {
+                    text = "Làm mịn da"
+                    setTextColor(android.graphics.Color.WHITE)
+                    isChecked = settings.skinEnabled
+                    setOnCheckedChangeListener { _, checked ->
+                        updateEditorState(editorState.copy(portrait = editorState.portrait.copy(skinEnabled = checked)), render = false)
+                        setStatus("Đã lưu cài đặt chân dung; xử lý AI chân dung chưa được cấu hình.")
+                    }
+                })
+                container.addView(CheckBox(this).apply {
+                    text = "Giữ nốt ruồi"
+                    setTextColor(android.graphics.Color.WHITE)
+                    isChecked = settings.keepMoles
+                    setOnCheckedChangeListener { _, checked ->
+                        updateEditorState(editorState.copy(portrait = editorState.portrait.copy(keepMoles = checked)), render = false)
+                    }
+                })
+                addEditorButton(container, "Kiểu trang điểm") {
+                    val styles = MakeupStyle.entries
+                    AlertDialog.Builder(this)
+                        .setTitle("Kiểu trang điểm")
+                        .setItems(styles.map { it.label }.toTypedArray()) { _, which ->
+                            val style = styles[which]
+                            updateEditorState(editorState.copy(portrait = editorState.portrait.copy(makeupStyle = style)), render = false)
+                            setStatus("Đã lưu kiểu ${style.label}; bộ xử lý trang điểm chưa được cấu hình.")
+                        }
+                        .show()
+                }
+            }
+            SimpleStep.BLUR_BG, SimpleStep.REMOVE_OBJECT -> {
+                addEditorButton(container, if (editorState.pro.hasRegionMask) "Tắt vùng chọn" else "Vẽ vùng chọn") {
+                    val enabled = !editorState.pro.hasRegionMask
+                    updateEditorState(editorState.copy(pro = editorState.pro.copy(hasRegionMask = enabled)), render = false)
+                    maskCanvas.isEnabled = enabled
+                    maskCanvas.visibility = if (enabled) View.VISIBLE else View.GONE
+                    if (!enabled) maskCanvas.clearMask()
+                    setStatus(if (enabled) "Vẽ vùng cần xử lý trên ảnh." else "Đã tắt vùng chọn.")
+                }
+                addEditorButton(container, "Xóa vùng") {
+                    maskCanvas.clearMask()
+                    updateEditorState(editorState.copy(pro = editorState.pro.copy(hasRegionMask = false)), render = false)
+                    maskCanvas.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun showEffectsDialog() {
+        val effects = EffectCatalog.all20Effects
+        val selectedIds = editorState.pro.effectLayers.mapTo(mutableSetOf()) { it.id }
+        val checked = BooleanArray(effects.size) { index ->
+            effects[index].first in selectedIds
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Hiệu ứng (tối đa 4 lớp)")
+            .setMultiChoiceItems(effects.map { it.second }.toTypedArray(), checked) { dialog, index, isChecked ->
+                val (layers, error) = EffectCatalog.toggleEffect(
+                    editorState.pro.effectLayers,
+                    effects[index].first,
+                    effects[index].second
+                )
+                if (error != null) {
+                    (dialog as? AlertDialog)?.listView?.setItemChecked(index, false)
+                    setStatus(error)
+                } else {
+                    if (isChecked) selectedIds.add(effects[index].first)
+                    else selectedIds.remove(effects[index].first)
+                    updateEditorState(editorState.copy(pro = editorState.pro.copy(effectLayers = layers)), render = false)
+                }
+            }
+            .setPositiveButton("Xong") { _, _ ->
+                setStatus("Đã lưu ${editorState.pro.effectLayers.size} lớp hiệu ứng.")
+            }
+            .setNeutralButton("Đổi vị trí ngẫu nhiên") { _, _ ->
+                val target = editorState.pro.effectLayers.firstOrNull { it.id in selectedIds }
+                    ?: editorState.pro.effectLayers.firstOrNull()
+                if (target == null) {
+                    setStatus("Chọn ít nhất một hiệu ứng trước.")
+                } else {
+                    val randomized = EffectCatalog.randomizeEffectPosition(editorState.pro.effectLayers, target.id)
+                    updateEditorState(editorState.copy(pro = editorState.pro.copy(effectLayers = randomized)), render = false)
+                    setStatus("Đã đổi seed/vị trí gợi ý cho ${target.name}.")
+                }
+            }
+            .show()
+    }
+
+    private fun runBatchCopy() {
+        if (editorState.photoId == NO_PHOTO_ID) {
+            setStatus("Chọn ảnh nguồn trước khi chạy batch.")
+            return
+        }
+        val targetIds = recentPhotos.map { it.uri.toString() }
+            .distinct()
+            .filterNot { it == editorState.photoId }
+        if (targetIds.isEmpty()) {
+            setStatus("Chưa có ảnh gần đây khác để nhận thiết lập.")
+            return
+        }
+        val targets = targetIds.map { id ->
+            photoStates[id] ?: PhotoEditorState(photoId = id).also { photoStates[id] = it }
+        }
+        val summary = BatchEditorEngine.runBatch(
+            source = editorState,
+            targets = targets,
+            options = BatchCopyOptions()
+        ) { pasted -> Result.success(pasted) }
+
+        summary.results.forEach { result ->
+            result.outputState?.let { output -> photoStates[result.photoId] = output }
+        }
+        if (summary.isCompleteAndValid) {
+            setStatus("Đã sao chép thiết lập vào ${summary.completed} hồ sơ ảnh (chưa xuất ảnh).")
+        } else {
+            val failures = summary.results.filterNot { it.success }
+            setStatus("Batch chưa hoàn tất hợp lệ (${summary.completed}/${summary.total}); lỗi: ${
+                failures.joinToString { it.error ?: "kết quả không hợp lệ" }
+            }")
+        }
+    }
+
+    private fun showCameraTetherGuide() {
+        AlertDialog.Builder(this)
+            .setTitle("Canon Camera Connect")
+            .setMessage(CameraTetherGuide.guideForModel("canon_connect").joinToString("\n\n"))
+            .setPositiveButton("Đóng", null)
+            .show()
     }
 
     private fun configureEditorActions() {
@@ -269,6 +521,7 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.btnAutoEnhance).setOnClickListener {
             currentPhoto?.let {
                 autoColorSwitch.isChecked = true
+                updateEditorState(editorState.copy(autoNormalized = true), render = false)
                 renderCurrentPhoto()
             } ?: setStatus("Chọn ảnh trước khi tự chỉnh.")
         }
@@ -332,9 +585,22 @@ class MainActivity : ComponentActivity() {
                 val bitmap = withContext(Dispatchers.IO) { decodeBitmap(uri, 2048) }
                     ?: throw IOException("Không giải mã được ảnh.")
                 currentPhoto = bitmap
+                val photoId = uri.toString()
+                editorState = photoStates[photoId] ?: PhotoEditorState(
+                    photoId = photoId,
+                    mode = editorState.mode
+                ).also { photoStates[photoId] = it }
+                activeLook = Look.entries.firstOrNull { it.name == editorState.presetId } ?: Look.Original
+                selectedAiPreset = aiPresets.firstOrNull { it.id == editorState.presetId }
+                aiStrength = selectedAiPreset?.strengthDefault?.coerceIn(0f, 1f) ?: 0.5f
                 maskCanvas.setImageSize(bitmap.width, bitmap.height)
                 maskCanvas.clearMask()
                 emptyPreview.visibility = View.GONE
+                renderEditorPanels()
+                val maskEnabled = selectedAiPreset?.needsMask == true || editorState.pro.hasRegionMask
+                maskCanvas.isEnabled = maskEnabled
+                maskCanvas.visibility = if (maskEnabled) View.VISIBLE else View.GONE
+                selectedAiPreset?.let { aiPresetBar.selectPresetById(it.id) } ?: aiPresetBar.clearSelection()
                 renderCurrentPhoto()
             } catch (error: Exception) {
                 setStatus("Không thể mở ảnh: ${error.localizedMessage ?: "lỗi không xác định"}")
@@ -371,7 +637,7 @@ class MainActivity : ComponentActivity() {
 
     private fun renderCurrentPhoto() {
         val source = currentPhoto ?: return
-        val autoColor = autoColorSwitch.isChecked
+        val autoColor = autoColorSwitch.isChecked && editorState.autoNormalized
         val look = activeLook
         val preset = selectedAiPreset
         val strength = aiStrength
@@ -420,6 +686,8 @@ class MainActivity : ComponentActivity() {
                 when (val result = aiService.applyPreset(AiEditRequest(preset, source, mask, strength))) {
                     is AiEditResult.Success -> {
                         selectedAiPreset = null
+                        updateEditorState(editorState.copy(presetId = null), render = false)
+                        aiPresetBar.clearSelection()
                         replaceCurrentPhoto(result.outputBitmap)
                         setStatus("Đã áp dụng ${preset.title}.")
                     }
@@ -595,6 +863,7 @@ class MainActivity : ComponentActivity() {
         private const val PREFERENCES_NAME = "photo_editor"
         private const val KEY_FOLDER_URI = "watch_folder"
         private const val MAX_RECENT_PHOTOS = 30
+        private const val NO_PHOTO_ID = "no-photo-selected"
     }
 }
 
