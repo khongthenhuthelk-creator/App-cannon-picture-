@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -15,8 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,14 +43,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,6 +58,9 @@ import vn.anhnhanh.editor.ai.AiEditRequest
 import vn.anhnhanh.editor.ai.AiPreset
 import vn.anhnhanh.editor.ai.AiPresetRepository
 import vn.anhnhanh.editor.ai.AiEditResult
+import vn.anhnhanh.editor.ai.AiPresetBarView
+import vn.anhnhanh.editor.ai.ColorFilterEngine
+import vn.anhnhanh.editor.ai.MaskCanvasView
 import vn.anhnhanh.editor.ai.StubAiEditService
 
 class MainActivity : ComponentActivity() {
@@ -99,14 +95,13 @@ private fun PhotoEditorApp() {
     var scanning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Chọn ảnh để bắt đầu chỉnh sửa.") }
     var busy by remember { mutableStateOf(false) }
-    val aiPresets = remember { AiPresetRepository(context).loadPresets() }
+    val aiPresets = remember { AiPresetRepository(context).loadAllPresets() }
     val aiService = remember { StubAiEditService() }
     var selectedPreset by remember { mutableStateOf<AiPreset?>(null) }
     var aiStrength by remember { mutableFloatStateOf(0.5f) }
     var maskMode by remember { mutableStateOf(false) }
-    var maskStrokes by remember { mutableStateOf<List<List<Offset>>>(emptyList()) }
-    var maskViewSize by remember { mutableStateOf(Size.Zero) }
-    var maskBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var processedBase by remember { mutableStateOf<Bitmap?>(null) }
+    var maskView by remember { mutableStateOf<MaskCanvasView?>(null) }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -146,8 +141,7 @@ private fun PhotoEditorApp() {
             contrast = 1f
             selectedPreset = null
             maskMode = false
-            maskStrokes = emptyList()
-            maskBitmap = null
+            maskView?.clearMask()
             message = "Đã mở ảnh."
         } catch (error: Exception) {
             message = "Không thể mở ảnh: ${error.localizedMessage ?: "lỗi không xác định"}"
@@ -186,11 +180,17 @@ private fun PhotoEditorApp() {
         }
     }
 
-    LaunchedEffect(original, look, brightness, contrast) {
+    LaunchedEffect(original, look, brightness, contrast, selectedPreset, aiStrength) {
         val source = original ?: return@LaunchedEffect
         busy = true
-        edited = withContext(Dispatchers.Default) {
+        val base = withContext(Dispatchers.Default) {
             ImageAdjustments.render(source, look, brightness, contrast)
+        }
+        processedBase = base
+        edited = withContext(Dispatchers.Default) {
+            val presetKey = selectedPreset?.matrixPreset
+            if (presetKey == null) base
+            else ColorFilterEngine.applyMatrixPreset(base, presetKey, aiStrength)
         }
         busy = false
     }
@@ -262,47 +262,94 @@ private fun PhotoEditorApp() {
                                 contentScale = ContentScale.Fit
                             )
                         }
-                        if (maskMode && bitmap != null) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .pointerInput(bitmap) {
-                                        detectDragGestures(
-                                            onDragStart = { point ->
-                                                maskStrokes = maskStrokes + listOf(listOf(point))
-                                            },
-                                            onDrag = { _, drag ->
-                                                val lastStroke = maskStrokes.lastOrNull().orEmpty()
-                                                if (lastStroke.isNotEmpty()) {
-                                                    val last = lastStroke.last()
-                                                    val updated = lastStroke + (last + drag)
-                                                    maskStrokes = maskStrokes.dropLast(1) + listOf(updated)
-                                                }
-                                            }
-                                        )
+                        if (bitmap != null) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { viewContext ->
+                                    MaskCanvasView(viewContext).also { maskView = it }
+                                },
+                                update = { view ->
+                                    maskView = view
+                                    view.setImageSize(bitmap.width, bitmap.height)
+                                    view.isEnabled = maskMode
+                                    view.visibility = if (maskMode) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                                }
+                            )
+                        }
+                        AndroidView(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(),
+                            factory = { viewContext -> AiPresetBarView(viewContext) },
+                            update = { view ->
+                                view.listener = object : AiPresetBarView.Listener {
+                                    override fun onPresetSelected(preset: AiPreset) {
+                                        selectedPreset = preset
+                                        aiStrength = preset.strengthDefault
+                                        maskView?.clearMask()
+                                        message = if (preset.matrixPreset != null) {
+                                            "Đang xem trước màu '${preset.title}'."
+                                        } else {
+                                            "Preset '${preset.title}' cần endpoint AI; chưa có xem trước cục bộ."
+                                        }
                                     }
-                            ) {
-                                maskViewSize = size
-                                maskStrokes.forEach { stroke ->
-                                    if (stroke.size == 1) {
-                                        drawCircle(
-                                            color = Color(1f, 0f, 0f, 0.42f),
-                                            radius = 24f,
-                                            center = stroke.first()
-                                        )
-                                    } else {
-                                        for (index in 1 until stroke.size) {
-                                            drawLine(
-                                                color = Color(1f, 0f, 0f, 0.42f),
-                                                start = stroke[index - 1],
-                                                end = stroke[index],
-                                                strokeWidth = 48f
-                                            )
+
+                                    override fun onStrengthChanged(strength: Float) {
+                                        aiStrength = strength.coerceIn(0f, 1f)
+                                    }
+
+                                    override fun onToggleMaskMode(enabled: Boolean) {
+                                        maskMode = enabled
+                                        view.setMaskMode(enabled)
+                                        maskView?.apply {
+                                            isEnabled = enabled
+                                            visibility = if (enabled) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                                        }
+                                    }
+
+                                    override fun onClearMask() {
+                                        maskView?.clearMask()
+                                    }
+
+                                    override fun onApplyPreset(preset: AiPreset, strength: Float) {
+                                        val source = processedBase
+                                        if (source == null) {
+                                            message = "Hãy chọn ảnh trước."
+                                            return
+                                        }
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                val mask = if (preset.needsMask) {
+                                                    maskView?.exportMaskBitmap(source.width, source.height)
+                                                } else null
+                                                if (preset.needsMask && mask == null) {
+                                                    message = "Hãy bật chế độ mask và vẽ vùng cần chỉnh trước."
+                                                    return@launch
+                                                }
+                                                when (val result = aiService.applyPreset(
+                                                    AiEditRequest(preset, source, mask, strength)
+                                                )) {
+                                                    is AiEditResult.Success -> {
+                                                        original = result.outputBitmap
+                                                        selectedPreset = null
+                                                        message = "Đã áp dụng '${preset.title}'."
+                                                    }
+                                                    is AiEditResult.Error -> message =
+                                                        "${result.message} Bản xem trước màu vẫn được giữ."
+                                                }
+                                            } catch (error: Exception) {
+                                                message = "Không thể áp dụng preset: ${error.localizedMessage ?: "lỗi không xác định"}"
+                                            } finally {
+                                                busy = false
+                                            }
                                         }
                                     }
                                 }
+                                view.setPresets(aiPresets)
+                                if (selectedPreset == null) view.clearSelection() else view.setMaskMode(maskMode)
                             }
-                        }
+                        )
                     }
                 }
 
@@ -361,92 +408,6 @@ private fun PhotoEditorApp() {
                     }) { Text("Tự chỉnh") }
                 }
 
-                Text("Hiệu ứng AI", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    aiPresets.forEach { preset ->
-                        if (selectedPreset?.id == preset.id) {
-                            Button(onClick = {
-                                selectedPreset = preset
-                                aiStrength = preset.strengthDefault
-                                maskMode = preset.needsMask
-                                maskStrokes = emptyList()
-                                maskBitmap = null
-                            }) { Text(preset.title) }
-                        } else {
-                            OutlinedButton(onClick = {
-                                selectedPreset = preset
-                                aiStrength = preset.strengthDefault
-                                maskMode = preset.needsMask
-                                maskStrokes = emptyList()
-                                maskBitmap = null
-                            }) { Text(preset.title) }
-                        }
-                    }
-                }
-
-                if (selectedPreset != null) {
-                    Text(
-                        "Cường độ AI: ${((aiStrength * 100).toInt())}%",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Slider(
-                        value = aiStrength,
-                        onValueChange = { aiStrength = it.coerceIn(0f, 1f) },
-                        valueRange = 0f..1f
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (maskMode) {
-                            OutlinedButton(onClick = {
-                                maskStrokes = emptyList()
-                                maskBitmap = null
-                            }) { Text("Xóa mask") }
-                        }
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy,
-                            onClick = {
-                                val preset = selectedPreset
-                                val source = edited
-                                if (preset == null || source == null) {
-                                    message = "Hãy chọn ảnh và hiệu ứng trước."
-                                } else {
-                                    busy = true
-                                    scope.launch {
-                                        try {
-                                            val generatedMask = if (preset.needsMask && maskStrokes.isNotEmpty()) {
-                                                createMaskBitmap(source, maskViewSize, maskStrokes)
-                                            } else {
-                                                maskBitmap
-                                            }
-                                            val result = aiService.applyPreset(
-                                                AiEditRequest(
-                                                    preset = preset,
-                                                    sourceBitmap = source,
-                                                    maskBitmap = generatedMask,
-                                                    strength = aiStrength
-                                                )
-                                            )
-                                            when (result) {
-                                                is AiEditResult.Success -> {
-                                                    original = result.outputBitmap
-                                                    edited = result.outputBitmap
-                                                    message = "Đã áp dụng '${preset.title}'."
-                                                }
-                                                is AiEditResult.Error -> message = result.message
-                                            }
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                }
-                            }
-                        ) { Text(if (maskMode) "Chạy AI sau khi khoanh" else "Chạy AI") }
-                    }
-                }
-
                 Text("Độ sáng", style = MaterialTheme.typography.labelLarge)
                 Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -0.35f..0.35f)
                 Text("Tương phản", style = MaterialTheme.typography.labelLarge)
@@ -471,57 +432,6 @@ private fun PhotoEditorApp() {
             }
         }
     }
-}
-
-private fun createMaskBitmap(
-    source: Bitmap,
-    viewSize: Size,
-    strokes: List<List<Offset>>
-): Bitmap? {
-    if (viewSize.width <= 0f || viewSize.height <= 0f || strokes.isEmpty()) return null
-
-    val mask = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(mask)
-    canvas.drawColor(android.graphics.Color.BLACK)
-    val paint = Paint().apply {
-        isAntiAlias = true
-        color = android.graphics.Color.WHITE
-        style = Paint.Style.FILL
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-
-    val scaleX = source.width.toFloat() / viewSize.width
-    val scaleY = source.height.toFloat() / viewSize.height
-    val scale = (scaleX + scaleY) / 2f
-
-    strokes.forEach { stroke ->
-        if (stroke.size == 1) {
-            val point = stroke.first()
-            canvas.drawCircle(
-                point.x * scaleX,
-                point.y * scaleY,
-                24f * scale,
-                paint
-            )
-        } else {
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 48f * scale
-            for (index in 1 until stroke.size) {
-                val previous = stroke[index - 1]
-                val current = stroke[index]
-                canvas.drawLine(
-                    previous.x * scaleX,
-                    previous.y * scaleY,
-                    current.x * scaleX,
-                    current.y * scaleY,
-                    paint
-                )
-            }
-            paint.style = Paint.Style.FILL
-        }
-    }
-    return mask
 }
 
 private fun decodeBitmap(resolver: ContentResolver, uri: Uri): Bitmap? {

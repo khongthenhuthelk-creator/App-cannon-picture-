@@ -1,0 +1,92 @@
+[
+  {
+    "id": "iphone_photographic_warm",
+    "title": "iPhone Ấm (Tone)",
+    "category": "camera_style",
+    "needsMask": false,
+    "strengthDefault": 0.45,
+    "matrixPreset": "warm_rich",
+    "prompt": "Tông màu ảnh chân dung ấm áp, cân bằng trắng tự nhiên, vùng tối giữ chi tiết, da sáng nhẹ không cháy sáng, giữ nguyên nhận dạng và kết cấu ảnh gốc."
+  },
+  {
+    "id": "xiaomi_leica_authentic",
+    "title": "Xiaomi Leica Chân Thực",
+    "category": "camera_style",
+    "needsMask": false,
+    "strengthDefault": 0.55,
+    "matrixPreset": "leica_authentic",
+    "prompt": "Tương phản sâu kiểu nhiếp ảnh tài liệu, vùng tối đậm có chiều sâu, màu sắc trầm ấm tự nhiên, giữ nguyên chủ thể và bố cục."
+  },
+  {
+    "id": "vivo_zeiss_natural",
+    "title": "Vivo Zeiss Tự Nhiên",
+    "category": "camera_style",
+    "needsMask": false,
+    "strengthDefault": 0.5,
+    "matrixPreset": "zeiss_natural",
+    "prompt": "Màu sắc trung thực, độ chuyển sắc mượt giữa da và hậu cảnh, giữ độ nét vùng mắt và chi tiết tự nhiên."
+  },
+  {
+    "id": "vsco_analog_c1",
+    "title": "VSCO Film Nhẹ",
+    "category": "app_style",
+    "needsMask": false,
+    "strengthDefault": 0.5,
+    "matrixPreset": "film_fade",
+    "prompt": "Hiệu ứng phim analog nhẹ, nâng vùng đen hơi mờ, hạt phim mịn, tông màu cổ điển hài hòa."
+  },
+  {
+    "id": "capcut_cinematic_teal",
+    "title": "CapCut Điện Ảnh",
+    "category": "app_style",
+    "needsMask": false,
+    "strengthDefault": 0.55,
+    "matrixPreset": "teal_orange_soft",
+    "prompt": "Phong cách chỉnh màu điện ảnh hiện đại, vùng sáng ấm nhẹ, vùng tối hơi xanh ngọc dịu, giữ da tự nhiên."
+  },
+  {
+    "id": "canva_clean_editorial",
+    "title": "Canva Tạp Chí Sáng",
+    "category": "app_style",
+    "needsMask": false,
+    "strengthDefault": 0.4,
+    "matrixPreset": "editorial_bright",
+    "prompt": "Ảnh sáng sạch, độ tương phản vừa phải, màu sắc rõ ràng dễ ghép chữ thiết kế."
+  },
+  {
+    "id": "picsart_pop_hdr",
+    "title": "PicsArt Pop HDR",
+    "category": "app_style",
+    "needsMask": false,
+    "strengthDefault": 0.5,
+    "matrixPreset": "pop_hdr",
+    "prompt": "Tăng độ nổi khối và chi tiết viền nhẹ, màu sắc rực rỡ có kiểm soát, không bệt màu."
+  },
+  {
+    "id": "cn_xingtu_clear_portrait",
+    "title": "Xingtu Chân Dung Trong",
+    "category": "cn_beauty",
+    "needsMask": true,
+    "strengthDefault": 0.45,
+    "matrixPreset": "cn_clear_skin",
+    "prompt": "Làm da trong trẻo, sáng đều theo phong cách hậu kỳ Trung Quốc hiện đại, giữ lỗ chân lông mịn và đường nét tự nhiên."
+  },
+  {
+    "id": "cn_meitu_soft_glow",
+    "title": "Meitu Ánh Sáng Mềm",
+    "category": "cn_beauty",
+    "needsMask": true,
+    "strengthDefault": 0.4,
+    "matrixPreset": "soft_glow",
+    "prompt": "Hiệu ứng quầng sáng mềm mại quanh vùng sáng, da mịn tự nhiên, giữ nguyên biểu cảm và cấu trúc mặt."
+  },
+  {
+    "id": "cn_foodie_table_fresh",
+    "title": "Foodie Tươi Ngon",
+    "category": "cn_beauty",
+    "needsMask": false,
+    "strengthDefault": 0.5,
+    "matrixPreset": "food_fresh",
+    "prompt": "Tăng độ tươi của món ăn và ánh sáng bàn tiệc, giữ màu sắc chân thực không quá gắt."
+  }
+]

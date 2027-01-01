@@ -4,7 +4,7 @@
 
 ## Hiệu ứng AI
 
-Danh sách preset AI nằm trong `app/src/main/assets/presets.json` và được tải bởi `AiPresetRepository`. Giao diện cho phép chọn preset, điều chỉnh strength từ 0.0 đến 1.0 và vẽ mask cho preset cần mask. `StubAiEditService` sẵn sàng cho bước nối endpoint AI thật; hiện nó trả thông báo cần cấu hình endpoint thay vì giả lập ảnh đầu ra.
+Danh sách preset nằm trong `app/src/main/assets/presets.json` và `presets_extended.json`; `AiPresetRepository.loadAllPresets()` gộp hai danh sách. `AiPresetBarView` và `MaskCanvasView` phủ vùng xem ảnh; preset có `matrixPreset` xem trước màu cục bộ bằng `ColorFilterEngine`, strength từ 0.0 đến 1.0 và mask được gửi kèm tới service stub. Đây là hiệu ứng màu cục bộ, không phải kết quả AI tạo sinh. `StubAiEditService` vẫn báo endpoint AI chưa cấu hình thay vì giả lập ảnh đầu ra. `RedEyeHelper` hiện chỉ là stub và chưa sửa mắt đỏ.
 
 ## Theo dõi thư mục Camera Connect
 
